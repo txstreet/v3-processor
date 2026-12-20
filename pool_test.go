@@ -154,3 +154,12 @@ func TestLocalBitcoinInventory(t *testing.T) {
 		t.Fatal("retained replacement")
 	}
 }
+
+func TestBitcoinAuditKeepsDelta(t *testing.T) {
+	b := newBook(false, &Snapshot{Pending: []Tx{{ID: "kept"}, {ID: "gone"}}}, 1)
+	b.auditBitcoin(map[string]bool{"kept": true, "new": true})
+	p := b.packet(1, true)
+	if p.Base != 1 || p.Total != 2 || len(p.Pending) != 0 || len(p.Removed) != 1 || p.Removed[0] != "gone" || len(p.IDs) != 1 || p.IDs[0] != "new" || *p.Detailed != 1 || b.rows["kept"].ID != "kept" {
+		t.Fatal(p)
+	}
+}

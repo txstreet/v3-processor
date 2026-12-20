@@ -333,6 +333,8 @@ func (p *processor) collect(chain string, h *poolHub, ltc func() *Snapshot, head
 		c.blockStats(b, stats)
 		if err := c.record(time.Now().UnixMilli(), b, pool, stats); err != nil {
 			log.Println(chain, "storage failed:", err)
+		} else {
+			noteSample(chain, b, pool)
 		}
 		<-ticker.C
 	}

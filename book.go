@@ -117,3 +117,21 @@ func (b *book) packet(since int64, stream bool) *Snapshot {
 	})
 	return s
 }
+
+// Preserve client cursors across routine full-ID audits. Reconnects still
+// seed a new book because the missed sequence cannot be trusted.
+func (b *book) auditBitcoin(ids map[string]bool) {
+	b.begin()
+	b.baseline = b.at
+	for id := range b.ids {
+		if !ids[id] {
+			b.remove(id)
+		}
+	}
+	for id := range ids {
+		if !b.ids[id] {
+			b.ids[id] = true
+			b.mark(id)
+		}
+	}
+}

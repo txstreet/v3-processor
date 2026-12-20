@@ -111,6 +111,13 @@ func (h *poolHub) streamClient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
+	m := traffic["btc"]
+	if h.eth {
+		m = traffic["eth"]
+	}
+	m.Active.Add(1)
+	m.Opens.Add(1)
+	defer m.Active.Add(-1)
 	conn.SetReadLimit(32)
 	for {
 		conn.SetReadDeadline(time.Now().Add(30 * time.Second))
@@ -136,6 +143,10 @@ func (h *poolHub) streamClient(w http.ResponseWriter, r *http.Request) {
 		conn.SetWriteDeadline(time.Now().Add(12 * time.Second))
 		if e = conn.WriteJSON(packet); e != nil {
 			return
+		}
+		m.Frames.Add(1)
+		if packet != nil && packet.Base == 0 {
+			m.Snapshots.Add(1)
 		}
 		if h.eth {
 			time.Sleep(400 * time.Millisecond)

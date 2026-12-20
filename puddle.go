@@ -110,6 +110,11 @@ func (h *poolHub) puddleSession(url, key string, stop <-chan struct{}) (string, 
 		return "unavailable", false
 	}
 	defer c.Close()
+	name := "Puddle"
+	if url == puddleReceiptURL {
+		name = "Puddle receipts"
+	}
+	defer connected(name)()
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
@@ -133,6 +138,7 @@ func (h *poolHub) puddleSession(url, key string, stop <-chan struct{}) (string, 
 		}
 		if url == puddleReceiptURL {
 			if h.receipts.ingest(raw) {
+				event("Puddle receipts")
 				invalid = 0
 			} else {
 				invalid++

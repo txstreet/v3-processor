@@ -18,6 +18,17 @@ type arrival struct {
 
 func (h *poolHub) arrival(a arrival) {
 	if h.incoming != nil {
+		name := "mempool.space"
+		if h.eth {
+			name = "PublicNode"
+			switch a.Source {
+			case "puddle":
+				name = "Puddle"
+			case "txcity":
+				name = "TxCity"
+			}
+		}
+		event(name)
 		h.incoming <- a
 	}
 }

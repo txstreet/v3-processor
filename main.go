@@ -71,6 +71,10 @@ func main() {
 	if done {
 		return
 	}
+	metricsOn := store != nil && os.Getenv("TXSTREET_METRICS") == "1"
+	if metricsOn {
+		client.Transport = measuredTransport{http.DefaultTransport}
+	}
 	eth := registerPools(http.DefaultServeMux)
 	eth.projects = newProjectIndex()
 	stop := make(chan struct{})
@@ -146,8 +150,13 @@ func main() {
 		}
 		addr = host + ":" + port
 	}
+	var api http.Handler = browserRelay(http.DefaultServeMux, os.Getenv("TXSTREET_WEB_ORIGIN"))
+	if metricsOn {
+		go serveMetrics(eth, store.dir)
+		api = measured(api)
+	}
 	server := &http.Server{
-		Addr: addr, Handler: site(browserRelay(http.DefaultServeMux, os.Getenv("TXSTREET_WEB_ORIGIN"))),
+		Addr: addr, Handler: site(api),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 60 * time.Second, IdleTimeout: 75 * time.Second,
 	}

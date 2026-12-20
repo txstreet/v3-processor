@@ -239,6 +239,11 @@ func (h *poolHub) session() error {
 		return err
 	}
 	defer c.Close()
+	name := "mempool.space"
+	if h.eth {
+		name = "PublicNode"
+	}
+	defer connected(name)()
 	var last uint64
 	var b *book
 	var subID, headsID string
@@ -246,10 +251,10 @@ func (h *poolHub) session() error {
 	seedPages := 8
 	seeding := !h.eth
 	seedDeadline := time.Now().Add(15 * time.Second)
-	interval := 5 * time.Minute
+	var nextAudit time.Time
 
 	for !h.idle() {
-		if b == nil || (!h.eth && time.Since(time.UnixMilli(b.baseline)) >= interval) {
+		if b == nil || (!h.eth && time.Now().After(nextAudit)) {
 			if h.eth {
 				b, err = h.rebase(subID != "")
 				if err != nil {
@@ -257,12 +262,23 @@ func (h *poolHub) session() error {
 				}
 			} else {
 				s, err := h.fetch()
-				if err != nil {
-					return err
-				}
-				b = h.bitcoinBook(s)
-				if !seeding {
-					h.publish(b, last > 0)
+				nextAudit = time.Now().Add(5 * time.Minute)
+				if b == nil {
+					if err != nil {
+						return err
+					}
+					b = h.bitcoinBook(s)
+				} else if err != nil {
+					// The sequenced stream remains authoritative until a gap.
+					nextAudit = time.Now().Add(30 * time.Second)
+				} else {
+					ids := make(map[string]bool, len(s.IDs))
+					for _, id := range s.IDs {
+						ids[id] = true
+					}
+					h.Lock()
+					b.auditBitcoin(ids)
+					h.Unlock()
 				}
 			}
 		}

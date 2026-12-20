@@ -288,6 +288,7 @@ func (c *cityFeed) session() error {
 		return err
 	}
 	defer ws.Close()
+	defer connected("TxCity")()
 	ws.SetReadLimit(2 << 20)
 	events := make(chan cityEvent, 2048)
 	done := make(chan struct{})
