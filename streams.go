@@ -494,8 +494,17 @@ func (h *poolHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(304)
 		return
 	}
-	s := h.packetLocked(since)
+	s, full := h.deliveryLocked(since)
 	h.Unlock()
+	w.Header().Add("Vary", "Accept-Encoding")
+	if full != nil {
+		s = full.sorted()
+		if h.eth {
+			h.projects.observe(s.Pending, s.At)
+		}
+		full.body.serve(w, r)
+		return
+	}
 	if h.eth {
 		h.projects.observe(s.Pending, s.At)
 	}
@@ -506,6 +515,11 @@ func (h *poolHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // One coherent block/nonce checkpoint across HTTP and WebSocket readers.
 func (h *poolHub) packetLocked(since int64) *Snapshot {
 	s := h.current.packet(since, h.stream || h.puddleLiveLocked())
+	h.annotateLocked(s)
+	return s
+}
+
+func (h *poolHub) annotateLocked(s *Snapshot) {
 	if h.eth {
 		s.Source = "publicnode"
 		if h.head != nil {
@@ -515,7 +529,33 @@ func (h *poolHub) packetLocked(since int64) *Snapshot {
 			s.Checking = len(h.local.waiting)
 		}
 	}
-	return s
+}
+
+// Only a full inventory can be shared across arbitrary expired cursors.
+// Copy maps while locked. Sort and encode the detached slices after unlocking.
+// Old generations stay valid for their in-flight readers, never for a new head.
+type poolResponse struct {
+	meta   Snapshot
+	sorted func() *Snapshot
+	body   *wireResponse
+}
+
+func (h *poolHub) deliveryLocked(since int64) (*Snapshot, *poolResponse) {
+	b := h.current
+	if since >= b.floor && since < b.at {
+		return h.packetLocked(since), nil
+	}
+	meta := Snapshot{At: b.at, Stream: h.stream || h.puddleLiveLocked(), SnapshotAt: b.baseline, Queued: b.queued}
+	h.annotateLocked(&meta)
+	if f := b.full; f != nil && f.meta.At == meta.At && f.meta.Stream == meta.Stream &&
+		f.meta.HeadID == meta.HeadID && f.meta.Checking == meta.Checking && f.meta.SnapshotAt == meta.SnapshotAt && f.meta.Queued == meta.Queued {
+		return nil, f
+	}
+	s := b.copyPacket(since, meta.Stream)
+	h.annotateLocked(s)
+	sorted := sync.OnceValue(func() *Snapshot { sortPending(s); return s })
+	b.full = &poolResponse{meta: meta, sorted: sorted, body: newWireResponse(func() any { return sorted() })}
+	return nil, b.full
 }
 
 // Advance a linked sequence atomically. An unrelated branch invalidates

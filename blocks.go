@@ -345,9 +345,10 @@ type headHint struct {
 
 type cache struct {
 	sync.Mutex
-	last time.Time
-	b    *Block
-	err  error
+	last      time.Time
+	b         *Block
+	responses *blockResponses
+	err       error
 }
 
 func registerLive(mux *http.ServeMux, eth *poolHub) map[string]func() (*Block, error) {
@@ -355,7 +356,7 @@ func registerLive(mux *http.ServeMux, eth *poolHub) map[string]func() (*Block, e
 	for chain, fetch := range map[string]func(*Block) (*Block, error){"eth": func(prev *Block) (*Block, error) { return liveEthereum(prev, eth.receipts) }, "btc": bitcoin, "ltc": litecoin} {
 		c := new(cache)
 		var recent []*Block
-		readHead := func(hint headHint) (*Block, error, []*Block) {
+		readHead := func(hint headHint) (*Block, error, []*Block, *blockResponses) {
 			c.Lock()
 			defer c.Unlock()
 			ttl := 2 * time.Second
@@ -382,7 +383,7 @@ func registerLive(mux *http.ServeMux, eth *poolHub) map[string]func() (*Block, e
 							if linkErr != nil {
 								c.err = linkErr
 								c.last = time.Now()
-								return c.b, c.err, recent
+								return c.b, c.err, recent, c.responses
 							}
 							if reset {
 								recent = nil
@@ -399,21 +400,24 @@ func registerLive(mux *http.ServeMux, eth *poolHub) map[string]func() (*Block, e
 							eth.Unlock()
 						}
 					}
+					if next != c.b && next != nil {
+						c.responses = newBlockResponses(next, recent)
+					}
 					c.b = next
 				} else {
 					fmt.Println(chain, err)
 				}
 				c.last = time.Now()
 			}
-			return c.b, c.err, recent
+			return c.b, c.err, recent, c.responses
 		}
 		if chain == "eth" {
 			eth.wake = make(chan headHint, 1)
 			eth.readHead = func(hint headHint) { readHead(hint) }
 		}
-		readers[chain] = func() (*Block, error) { b, e, _ := readHead(headHint{}); return b, e }
+		readers[chain] = func() (*Block, error) { b, e, _, _ := readHead(headHint{}); return b, e }
 		handle := func(w http.ResponseWriter, r *http.Request) {
-			b, err, window := readHead(headHint{})
+			b, err, window, responses := readHead(headHint{})
 			w.Header().Set("Cache-Control", "no-store")
 			if err != nil || b == nil {
 				http.Error(w, "Upstream unavailable", 503)
@@ -450,21 +454,7 @@ func registerLive(mux *http.ServeMux, eth *poolHub) map[string]func() (*Block, e
 				json.NewEncoder(w).Encode(data)
 				return
 			}
-			tag := "\"" + b.ID + "\""
-			w.Header().Set("ETag", tag)
-			if r.Header.Get("If-None-Match") == tag {
-				w.WriteHeader(304)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			if chain == "eth" && r.URL.Query().Get("gasHistory") == "1" && len(window) > 1 && window[0].ID == b.ID {
-				json.NewEncoder(w).Encode(struct {
-					*Block
-					History []gasHistoryBlock `json:"gasHistory,omitempty"`
-				}{b, gasHistory(window)})
-				return
-			}
-			json.NewEncoder(w).Encode(b)
+			responses.serve(w, r)
 		}
 		mux.HandleFunc("GET /blocks/"+chain, handle)
 		mux.HandleFunc("GET /head/"+chain, handle)

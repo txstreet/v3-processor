@@ -102,6 +102,7 @@ func (inv *inventory) refreshSnapshot(s *Snapshot, now int64, verify bool) *book
 		inv.pool = newBook(true, &Snapshot{}, now)
 	}
 	b := inv.pool
+	b.full = nil
 	b.at = max(b.at+1, now)
 	b.baseline = now
 	b.queued = s.Queued

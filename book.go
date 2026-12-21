@@ -23,6 +23,7 @@ type book struct {
 	senders             map[entryKey]string
 	queued              int
 	edits               []edit
+	full                *poolResponse
 }
 
 func newBook(eth bool, s *Snapshot, at int64) *book {
@@ -38,6 +39,7 @@ func newBook(eth bool, s *Snapshot, at int64) *book {
 	return b
 }
 func (b *book) begin() {
+	b.full = nil
 	b.at = max(b.at+1, time.Now().UnixMilli())
 	// Slow clients can always recover with a fresh full inventory.
 	if len(b.edits) > 12000 {
@@ -45,7 +47,7 @@ func (b *book) begin() {
 		b.edits = nil
 	}
 }
-func (b *book) mark(id string) { b.edits = append(b.edits, edit{b.at, id}) }
+func (b *book) mark(id string) { b.full = nil; b.edits = append(b.edits, edit{b.at, id}) }
 func (b *book) remove(id string) {
 	if !b.ids[id] {
 		return
@@ -70,6 +72,12 @@ func (b *book) put(t Tx) {
 	b.mark(t.ID)
 }
 func (b *book) packet(since int64, stream bool) *Snapshot {
+	s := b.copyPacket(since, stream)
+	sortPending(s)
+	return s
+}
+
+func (b *book) copyPacket(since int64, stream bool) *Snapshot {
 	s := &Snapshot{At: b.at, Stream: stream, SnapshotAt: b.baseline, Queued: b.queued, Total: len(b.ids)}
 	if !b.eth {
 		count := len(b.rows)
@@ -104,10 +112,15 @@ func (b *book) packet(since int64, stream bool) *Snapshot {
 				s.IDs = append(s.IDs, id)
 			}
 		}
+		s.Pending = make([]Tx, 0, len(b.rows))
 		for _, t := range b.rows {
 			s.Pending = append(s.Pending, t)
 		}
 	}
+	return s
+}
+
+func sortPending(s *Snapshot) {
 	sort.Slice(s.Pending, func(i, j int) bool {
 		a, z := s.Pending[i], s.Pending[j]
 		if a.Fee != z.Fee {
@@ -115,7 +128,6 @@ func (b *book) packet(since int64, stream bool) *Snapshot {
 		}
 		return a.ID < z.ID
 	})
-	return s
 }
 
 // Preserve client cursors across routine full-ID audits. Reconnects still

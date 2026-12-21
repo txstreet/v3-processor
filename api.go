@@ -136,16 +136,26 @@ func (h *poolHub) streamClient(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var packet *Snapshot
+		var full *poolResponse
 		if b.at != since {
-			packet = h.packetLocked(since)
+			packet, full = h.deliveryLocked(since)
 		}
 		h.Unlock()
 		conn.SetWriteDeadline(time.Now().Add(12 * time.Second))
-		if e = conn.WriteJSON(packet); e != nil {
+		if full != nil {
+			frame, err := full.body.frame()
+			if err != nil {
+				return
+			}
+			e = conn.WritePreparedMessage(frame)
+		} else {
+			e = conn.WriteJSON(packet)
+		}
+		if e != nil {
 			return
 		}
 		m.Frames.Add(1)
-		if packet != nil && packet.Base == 0 {
+		if full != nil {
 			m.Snapshots.Add(1)
 		}
 		if h.eth {
