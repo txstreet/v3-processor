@@ -1,0 +1,38 @@
+name: Relay health
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+permissions: {}
+jobs:
+  probe:
+    if: github.repository == 'txstreet/v3-processor' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check recording and fresh feeds from outside the origin
+        run: |
+          python3 - <<'PY'
+          import json, time, subprocess
+
+          def check():
+              status = json.loads(subprocess.check_output([
+                  'curl', '-fsS', '--max-time', '12', 'https://server001.txstreet.com/processor/health'
+              ]))
+              if status.get('recording') is not True:
+                  raise ValueError('Recorder unavailable')
+              for chain in ('eth', 'btc', 'ltc'):
+                  feed = status['chains'][chain]
+                  if not feed.get('pool') or not feed.get('head') or not -60 < time.time() - feed['at']/1000 < 120:
+                      raise ValueError(chain + ' head or pool unavailable or stale')
+
+          for attempt in range(3):
+              try:
+                  check()
+                  print('All three feeds are current')
+                  break
+              except Exception:
+                  if attempt == 2:
+                      raise
+                  time.sleep(25)
+          PY
