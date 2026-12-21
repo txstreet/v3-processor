@@ -104,7 +104,7 @@ func (p *processor) serve(mux *http.ServeMux, eth *poolHub) {
 func (h *poolHub) streamClient(w http.ResponseWriter, r *http.Request) {
 	up := websocket.Upgrader{EnableCompression: true, HandshakeTimeout: 5 * time.Second}
 	if origin := os.Getenv("TXSTREET_WEB_ORIGIN"); origin != "" {
-		up.CheckOrigin = func(r *http.Request) bool { return r.Header.Get("Origin") == origin || r.Header.Get("Origin") == "" }
+		up.CheckOrigin = func(r *http.Request) bool { return allowedOrigin(r, origin) }
 	}
 	conn, err := up.Upgrade(w, r, nil)
 	if err != nil {
