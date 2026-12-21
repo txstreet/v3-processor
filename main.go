@@ -64,6 +64,14 @@ func capabilities(w http.ResponseWriter, r *http.Request) {
 	})
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "install-review" {
+		revision, err := installReview("/etc/txstreet-registry.json", os.Stdin)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(revision)
+		return
+	}
 	store, done, err := startup()
 	if err != nil {
 		log.Fatal(err)

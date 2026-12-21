@@ -15,3 +15,9 @@ Bitcoin audits reconcile the five-minute ID snapshot into the existing delta str
 ### Shared responses
 
 Each chain shares serialized and gzip-encoded latest blocks across readers of the same head. Ethereum's gas history has its own response. Conditional GETs still use the quoted block ID. Address data and cursor-specific changes stay separate. A full ETH or BTC pool fallback can reuse the same generation across HTTP and WebSocket readers, including compression when negotiated. A new cursor, inventory, head, stream state or nonce-check count invalidates reuse. Encoding runs outside the inventory lock. No extra service or configuration is required.
+
+### Live reviewed projects
+
+GET /registry/1/reviewed returns the chain 1 review and a revision ETag. The observed route includes X-Registry-Revision even on 304. The merged token list retains its own refresh interval. The processor checks the file on registry requests at most once per second. The default file is /etc/txstreet-registry.json. TXSTREET_REGISTRY overrides the read path for development. Read-only service deployments need no new permissions.
+
+The privileged offline command txstreet-relay install-review reads one JSON request on stdin with base (current revision) and release (full reviewed document), or base and rollback set to true. It targets only the default file. A lock serializes writers. The previous snapshot is saved alongside the file before replacement. Rollbacks get a new revision. Never expose this command through HTTP.

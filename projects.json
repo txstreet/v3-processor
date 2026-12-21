@@ -1,0 +1,47 @@
+[
+  {
+    "id": "usdc",
+    "name": "USDC",
+    "note": "A dollar stablecoin issued by Circle. Activity here tracks direct calls to its Ethereum token contract.",
+    "site": "https://www.circle.com/usdc",
+    "color": 2716604,
+    "icon": "",
+    "address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+  },
+  {
+    "id": "tether",
+    "name": "Tether",
+    "note": "USD₮ is a dollar stablecoin issued by Tether. This house tracks direct calls to the Ethereum token contract.",
+    "site": "https://tether.to/",
+    "color": 1674360,
+    "icon": "",
+    "address": "0xdac17f958d2ee523a2206206994597c13d831ec7"
+  },
+  {
+    "id": "uniswap",
+    "name": "Uniswap",
+    "note": "A protocol for swapping tokens and providing liquidity. Other apps also use these contracts, so calls do not identify the app a trader used.",
+    "site": "https://uniswap.org/",
+    "color": 13321856,
+    "icon": "⇄",
+    "address": "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"
+  },
+  {
+    "id": "weth",
+    "name": "WETH",
+    "note": "Wrapped Ether makes ETH usable as an ERC-20 token. This contract handles wrapping, unwrapping and transfers.",
+    "site": "https://ethereum.org/en/wrapped-eth/",
+    "color": 7557817,
+    "icon": "W",
+    "address": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
+  },
+  {
+    "id": "ondo",
+    "name": "ONDO",
+    "note": "ONDO is the governance token for Ondo DAO and Flux Finance. This house tracks direct calls to the Ethereum token contract.",
+    "site": "https://docs.ondo.foundation/ondo-token",
+    "color": 3230578,
+    "icon": "O",
+    "address": "0xfaba6f8e4a5e8ab82f62fe7c39859fa577269be3"
+  }
+]

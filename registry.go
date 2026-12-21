@@ -3,9 +3,12 @@ package main
 import (
 	_ "embed"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -55,6 +58,10 @@ func contracts(tokens []token) map[string]contract {
 	if err := json.Unmarshal(curated, &entries); err != nil {
 		panic(err)
 	}
+	return mergeTokens(entries, tokens)
+}
+func mergeTokens(base map[string]contract, tokens []token) map[string]contract {
+	entries := maps.Clone(base)
 	for _, t := range tokens {
 		address := strings.ToLower(t.Address)
 		if t.ChainID != 1 || !addressPattern.MatchString(address) || !symbolPattern.MatchString(t.Symbol) {
@@ -75,30 +82,50 @@ func contracts(tokens []token) map[string]contract {
 	return entries
 }
 func registerRegistry(mux *http.ServeMux, projects *projectIndex) {
-	mux.Handle("GET /registry/1/observed", projects)
+
+	path := os.Getenv("TXSTREET_REGISTRY")
+	if path == "" {
+		path = "/etc/txstreet-registry.json"
+	}
+	store := newReviewStore(path, projects)
+	store.snapshot()
+	mux.HandleFunc("GET /registry/1/observed", func(w http.ResponseWriter, r *http.Request) {
+		d, _ := store.snapshot()
+		w.Header().Set("X-Registry-Revision", strconv.FormatInt(d.Revision, 10))
+		projects.ServeHTTP(w, r)
+	})
+	mux.Handle("GET /registry/1/reviewed", store)
 	var mu sync.Mutex
 	var next time.Time
-	var updated int64
-	entries := contracts(nil)
 	mux.HandleFunc("GET /registry/1", func(w http.ResponseWriter, r *http.Request) {
+		store.snapshot()
 		mu.Lock()
-		if time.Now().After(next) {
+		refresh := time.Now().After(next)
+		if refresh {
 			next = time.Now().Add(time.Hour)
+		}
+		mu.Unlock()
+		if refresh {
 			var list struct{ Tokens []token }
 			if read("https://tokens.uniswap.org", nil, &list) == nil {
-				candidate := contracts(list.Tokens)
-				if len(candidate) > len(contracts(nil)) && len(candidate)*2 >= len(entries) {
-					entries = candidate
-					projects.Lock()
-					projects.known = candidate
-					projects.Unlock()
-					updated = time.Now().UnixMilli()
+				store.Lock()
+				candidate := mergeTokens(store.current.Entries, list.Tokens)
+				if len(candidate) > len(store.current.Entries) && len(candidate)*2 >= len(mergeTokens(store.current.Entries, store.tokens)) {
+					store.tokens = list.Tokens
+					store.merge()
+					mu.Lock()
 					next = time.Now().Add(24 * time.Hour)
+					mu.Unlock()
 				}
+				store.Unlock()
 			}
 		}
-		data := map[string]any{"version": 1, "chainId": 1, "updatedAt": updated, "entries": entries}
-		mu.Unlock()
+		store.Lock()
+		projects.Lock()
+		entries := projects.known
+		projects.Unlock()
+		data := map[string]any{"version": 1, "chainId": 1, "updatedAt": store.updated, "entries": entries}
+		store.Unlock()
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(data)

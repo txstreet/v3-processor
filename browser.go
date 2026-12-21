@@ -37,7 +37,7 @@ func browserRelay(next http.Handler, origin string) http.Handler {
 		}
 		if from := r.Header.Get("Origin"); from != "" {
 			w.Header().Set("Access-Control-Allow-Origin", from)
-			w.Header().Set("Access-Control-Expose-Headers", "ETag")
+			w.Header().Set("Access-Control-Expose-Headers", "ETag, X-Registry-Revision")
 			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") == "GET" {
 				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD")
 				w.Header().Set("Access-Control-Allow-Headers", "If-None-Match")
