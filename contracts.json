@@ -2,6 +2,8 @@
   "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48": {"name":"USDC","category":"token","house":"usdc","source":"TxStreet"},
   "0xdac17f958d2ee523a2206206994597c13d831ec7": {"name":"Tether","category":"token","house":"tether","source":"TxStreet"},
   "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2": {"name":"Wrapped Ether","house":"weth","category":"token","source":"TxStreet"},
+  "0xfaba6f8e4a5e8ab82f62fe7c39859fa577269be3": {"name":"ONDO","category":"token","house":"ondo","source":"Ondo Foundation"},
+  "0x7a250d5630b4cf539739df2c5dacb4c659f2488d": {"name":"Uniswap v2 Router02","house":"uniswap","category":"router","source":"Uniswap"},
   "0x66a9893cc07d91d95644aedd05d03f95e1dba8af": {"name":"Uniswap Universal Router","house":"uniswap","category":"router","source":"Uniswap"},
   "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45": {"name":"Uniswap SwapRouter02","house":"uniswap","category":"router","source":"Uniswap"},
   "0xe592427a0aece92de3edee1f18e0157c05861564": {"name":"Uniswap v3 SwapRouter","house":"uniswap","category":"router","source":"Uniswap"},
