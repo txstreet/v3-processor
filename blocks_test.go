@@ -66,3 +66,37 @@ func TestGasHistoryKeepsOnlyValidLinkedReceipts(t *testing.T) {
 		t.Fatal(samples)
 	}
 }
+
+func TestHeaderTPS(t *testing.T) {
+	hs := make([]utxoHeader, 14)
+	for i := range hs {
+		hs[i] = utxoHeader{ID: strings.Repeat(string(rune('a'+i)), 64), Height: uint64(20 - i), Timestamp: int64(300 - i*10), Count: 20}
+		if i > 0 {
+			hs[i-1].PreviousBlockHash = hs[i].ID
+		}
+	}
+	hs[11].Count = 1000
+	if got := headerTPS(hs); got != 2 {
+		t.Fatal(got)
+	}
+	hs[1].Timestamp = 301
+	if headerTPS(hs[:2]) != 0 || headerTPS(hs[:3]) != 2 {
+		t.Fatal("timestamp inversion")
+	}
+	hs[1].Timestamp = 290
+	hs[1].PreviousBlockHash = "fork"
+	hs[1].Count = 50
+	if headerTPS(hs) != 2 {
+		t.Fatal("crossed fork")
+	}
+	hs[1].Height--
+	if headerTPS(hs) != 0 || headerTPS(hs[:1]) != 0 || headerTPS(nil) != 0 {
+		t.Fatal("unlinked")
+	}
+	stats := map[string]float64{}
+	c := collector{chain: "btc"}
+	c.blockStats(&Block{ID: "new", ConfirmedTPS: 3.5, Rows: []Tx{{ID: "x"}}}, stats)
+	if stats["tps"] != 3.5 {
+		t.Fatal(stats)
+	}
+}

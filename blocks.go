@@ -98,6 +98,7 @@ type Tx struct {
 	Seen         int64    `json:"seen,omitempty"`
 }
 type Block struct {
+	ConfirmedTPS  float64 `json:"confirmedTPS,omitempty"`
 	ReceiptSource string  `json:"receiptSource,omitempty"`
 	Bytes         uint64  `json:"bytes,omitempty"`
 	Difficulty    float64 `json:"difficulty,omitempty"`
@@ -295,6 +296,29 @@ type utxoHeader struct {
 	Extras                struct{ Pool struct{ Name string } }
 }
 
+// Headers are newest first. Only count transactions for which a linked
+// parent provides the start of the interval. Individual mining timestamps
+// can be out of order, so use elapsed time across the entire linked span.
+func headerTPS(headers []utxoHeader) float64 {
+	if len(headers) < 2 || headers[0].Timestamp <= 0 {
+		return 0
+	}
+	var count int64
+	end := headers[0].Timestamp
+	for i := 1; i < len(headers) && i < 12; i++ {
+		child, parent := headers[i-1], headers[i]
+		if child.Count <= 0 || parent.Timestamp <= 0 || child.Height == 0 || child.Height-1 != parent.Height || len(parent.ID) != 64 || child.PreviousBlockHash != parent.ID {
+			break
+		}
+		count += int64(child.Count)
+		end = parent.Timestamp
+	}
+	if end >= headers[0].Timestamp {
+		return 0
+	}
+	return float64(count) / float64(headers[0].Timestamp-end)
+}
+
 func utxoBlock(previous *Block, base string) (*Block, error) {
 	var blocks []utxoHeader
 	if err := read(base+"/v1/blocks", nil, &blocks); err != nil {
@@ -307,7 +331,11 @@ func utxoBlock(previous *Block, base string) (*Block, error) {
 	if previous != nil && previous.ID == b.ID {
 		return previous, nil
 	}
-	return utxoSummary(base, b)
+	out, err := utxoSummary(base, b)
+	if err == nil {
+		out.ConfirmedTPS = headerTPS(blocks)
+	}
+	return out, err
 }
 func utxoSummary(base string, b utxoHeader) (*Block, error) {
 	var rows []struct {

@@ -224,6 +224,9 @@ func (c *collector) blockStats(b *Block, values map[string]float64) {
 		}
 		values["halving"] = float64(period - b.Height%period)
 	}
+	if b.ConfirmedTPS > 0 {
+		values["tps"] = b.ConfirmedTPS
+	}
 	var sizes, counts, intervals []float64
 	var total int
 	for i, block := range c.blocks {
@@ -242,7 +245,9 @@ func (c *collector) blockStats(b *Block, values map[string]float64) {
 	values["usage"] = medianValue(sizes)
 	if len(intervals) > 0 {
 		values["interval"] = medianValue(intervals)
-		values["tps"] = float64(total) / float64(b.Timestamp-c.blocks[len(c.blocks)-1].Timestamp)
+		if b.ConfirmedTPS == 0 {
+			values["tps"] = float64(total) / float64(b.Timestamp-c.blocks[len(c.blocks)-1].Timestamp)
+		}
 	}
 }
 
