@@ -2,5 +2,10 @@
   "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48": {"name":"USDC","category":"token","house":"usdc","source":"TxStreet"},
   "0xdac17f958d2ee523a2206206994597c13d831ec7": {"name":"Tether","category":"token","house":"tether","source":"TxStreet"},
   "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2": {"name":"Wrapped Ether","house":"weth","category":"token","source":"TxStreet"},
-  "0x66a9893cc07d91d95644aedd05d03f95e1dba8af": {"name":"Uniswap router","house":"uniswap","category":"router","source":"TxStreet"}
+  "0x66a9893cc07d91d95644aedd05d03f95e1dba8af": {"name":"Uniswap Universal Router","house":"uniswap","category":"router","source":"Uniswap"},
+  "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45": {"name":"Uniswap SwapRouter02","house":"uniswap","category":"router","source":"Uniswap"},
+  "0xe592427a0aece92de3edee1f18e0157c05861564": {"name":"Uniswap v3 SwapRouter","house":"uniswap","category":"router","source":"Uniswap"},
+  "0xc36442b4a4522e871399cd717abdd847ab11fe88": {"name":"Uniswap v3 Position Manager","house":"uniswap","category":"liquidity","source":"Uniswap"},
+  "0xbd216513d74c8cf14cf4747e6aaa6420ff64ee9e": {"name":"Uniswap v4 Position Manager","house":"uniswap","category":"liquidity","source":"Uniswap"},
+  "0x000000000004444c5dc75cb358380d2e3de08a90": {"name":"Uniswap v4 Pool Manager","house":"uniswap","category":"liquidity","source":"Uniswap"}
 }
