@@ -11,13 +11,15 @@ jobs:
     timeout-minutes: 3
     steps:
       - name: Check recording and fresh feeds from outside the origin
+        env:
+          RELAY_HOST: ${{ secrets.RELAY_HEALTH_HOST }}
         run: |
           python3 - <<'PY'
-          import json, time, subprocess
+          import json, time, subprocess, os
 
           def check():
               status = json.loads(subprocess.check_output([
-                  'curl', '-fsS', '--max-time', '12', 'https://server001.txstreet.com/processor/health'
+                  'curl', '-fsS', '--max-time', '12', 'https://' + os.environ['RELAY_HOST'] + '/processor/health'
               ]))
               if status.get('recording') is not True:
                   raise ValueError('Recorder unavailable')
