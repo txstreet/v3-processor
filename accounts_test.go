@@ -193,7 +193,7 @@ func TestAuditPriority(t *testing.T) {
 		inv.stage(Tx{ID: "x", From: string(rune('一' + i))}, int64(1000+i*1000))
 	}
 	inv.stage(Tx{ID: "y", From: "一", Nonce: 1}, 100000)
-	batch := waitingSenders(inv.waiting)
+	batch := inv.waitingSenders(nonceBatch)
 	if len(batch) != nonceBatch || batch[0] != "一" || batch[nonceBatch-1] != string(rune('一'+nonceBatch-1)) {
 		t.Fatal(batch)
 	}
@@ -212,5 +212,78 @@ func TestAuditPriority(t *testing.T) {
 	}
 	if len(inv.extraSenders(nil, map[string]bool{}, 1, 200000)) != 1 {
 		t.Fatal("early feed starved")
+	}
+}
+
+func TestAuditPrioritizesLeadingGapsWithinExistingBudget(t *testing.T) {
+	inv := newInventory()
+	inv.refresh(&Snapshot{}, 1)
+	for i, s := range []string{"old", "regular", "short", "long", "live", "fresh"} {
+		inv.accounts[s] = accountState{next: 1, checked: int64(i + 1)}
+		n := uint64(1)
+		if i > 1 {
+			n = 2
+		}
+		for j := 0; j <= i; j++ {
+			inv.pool.put(Tx{ID: s + string(rune('a'+j)), From: s, Nonce: n + uint64(j)})
+		}
+	}
+	inv.accounts["fresh"] = accountState{next: 1, checked: 99999}
+	seen := map[string]bool{"live": true}
+	got := inv.auditSenders(seen, 100000, 2)
+	if len(got) != 2 || got[0] != "long" || got[1] != "old" || !seen["long"] || !seen["old"] || seen["short"] {
+		t.Fatal(got, seen)
+	}
+	if inv.accounts["long"].next != 1 {
+		t.Fatal("guessed nonce")
+	}
+}
+
+func TestSnapshotBacklogDoesNotStarveLiveSenders(t *testing.T) {
+	inv := newInventory()
+	seed := &Snapshot{}
+	for i := range 320 {
+		s := "seed" + string(rune('一'+i))
+		seed.Pending = append(seed.Pending, Tx{ID: s, From: s})
+	}
+	inv.refreshSnapshot(seed, 1000, true)
+	for i := range 8 {
+		s := "stream" + string(rune('一'+i))
+		inv.stage(Tx{ID: s, From: s}, 2000)
+	}
+	// A new nonce from a snapshot sender promotes the whole sequence once.
+	inv.stage(Tx{ID: "next", From: seed.Pending[319].From, Nonce: 1}, 2000)
+	batch := inv.waitingSenders(nonceBatch)
+	counts := map[string]uint64{}
+	for _, s := range batch {
+		counts[s] = 0
+	}
+	if len(counts) != nonceBatch || len(inv.pool.ids) != 0 {
+		t.Fatal(batch)
+	}
+	inv.advance(counts, 3000)
+	if !inv.pool.ids["next"] || len(inv.pool.ids) != nonceBatch+1 {
+		t.Fatal("lost sequence")
+	}
+	for i := range 8 {
+		if !inv.pool.ids["stream"+string(rune('一'+i))] {
+			t.Fatal("fresh sender stuck behind snapshot")
+		}
+	}
+	for i := range 50 {
+		s := "burst" + string(rune('一'+i))
+		inv.stage(Tx{ID: s, From: s}, 4000)
+	}
+	for _, limit := range []int{16, 32} {
+		old := 0
+		batch := inv.waitingSenders(limit)
+		for _, s := range batch {
+			if strings.HasPrefix(s, "seed") {
+				old++
+			}
+		}
+		if len(batch) != limit || old != limit/4 {
+			t.Fatal(batch)
+		}
 	}
 }

@@ -98,3 +98,23 @@ func TestDailyCoverage(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestProviderTiming(t *testing.T) {
+	var c coverageWindow
+	c.note("a", 1000, "publicnode")
+	c.note("a", 1020, "txcity")
+	c.note("a", 1060, "txcity")
+	c.note("b", 1000, "puddle")
+	c.note("b", 20000, "txcity")
+	c.note("c", 1100, "puddle")
+	c.note("c", 1100, "publicnode")
+	c.block(&Block{ID: "one", Timestamp: 20, Rows: []Tx{{ID: "a"}, {ID: "b"}, {ID: "c"}}})
+	m := c.timing()
+	if m["PublicNode"] != (timingStat{First: 1, Shared: 2}) || m["TxCity"] != (timingStat{Shared: 1, Lag: 20}) || m["Puddle"] != (timingStat{Only: 1, Shared: 1}) {
+		t.Fatal(m)
+	}
+	c.block(&Block{ID: "fork", Timestamp: 930, Rows: []Tx{{ID: "a"}}})
+	if c.timing()["PublicNode"] != (timingStat{}) || c.report().Public != 0 {
+		t.Fatal("expired or orphaned observations counted")
+	}
+}

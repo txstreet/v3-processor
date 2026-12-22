@@ -174,6 +174,55 @@ func (inv *inventory) extraSenders(senders []string, seen map[string]bool, budge
 	return senders
 }
 
+// Keep half of each existing audit for the oldest unchecked accounts.
+// Prioritize long queues missing their first nonce with the remaining slots.
+// Only a canonical RPC result or a confirmed block can advance the floor.
+func (inv *inventory) auditSenders(seen map[string]bool, now int64, budget int) []string {
+	var old, gaps []string
+	sizes := map[string]int{}
+	for k := range inv.pool.senders {
+		state, known := inv.accounts[k.sender]
+		if !known || seen[k.sender] || now-state.checked < 60000 {
+			continue
+		}
+		if sizes[k.sender] == 0 {
+			old = append(old, k.sender)
+			if inv.pool.senders[entryKey{k.sender, state.next}] == "" {
+				gaps = append(gaps, k.sender)
+			}
+		}
+		sizes[k.sender]++
+	}
+	older := func(a, b string) bool {
+		x, y := inv.accounts[a].checked, inv.accounts[b].checked
+		if x == y {
+			return a < b
+		}
+		return x < y
+	}
+	sort.Slice(old, func(i, j int) bool { return older(old[i], old[j]) })
+	sort.Slice(gaps, func(i, j int) bool {
+		a, b := gaps[i], gaps[j]
+		if sizes[a] == sizes[b] {
+			return older(a, b)
+		}
+		return sizes[a] > sizes[b]
+	})
+	var chosen []string
+	for _, list := range [][]string{gaps[:min(len(gaps), budget/2)], old} {
+		for _, sender := range list {
+			if len(chosen) >= budget {
+				return chosen
+			}
+			if !seen[sender] {
+				chosen = append(chosen, sender)
+				seen[sender] = true
+			}
+		}
+	}
+	return chosen
+}
+
 // Check new arrivals first. Rotate through older senders to catch nonce
 // changes that do not require an outgoing transaction (e.g. delegations).
 func (h *poolHub) audit(done <-chan struct{}) {
@@ -188,26 +237,19 @@ func (h *poolHub) audit(done <-chan struct{}) {
 			h.Lock()
 			inv := h.local
 			seen := map[string]bool{}
-			senders := waitingSenders(inv.waiting)
+			recovering := now.UnixMilli() < h.recoverUntil
+			budget := nonceBatch
+			if recovering {
+				budget = 16
+			}
+			senders := inv.waitingSenders(budget)
 			for _, sender := range senders {
 				seen[sender] = true
-			}
-			recovering := now.UnixMilli() < h.recoverUntil
-			if recovering && len(senders) > 16 {
-				senders = senders[:16]
 			}
 			liveCount := len(senders)
 			if now.Sub(lastAudit) >= 10*time.Second && inv.pool != nil && liveCount < nonceBatch && !recovering {
 				lastAudit = now
-				var old []string
-				for k := range inv.pool.senders {
-					if !seen[k.sender] && now.UnixMilli()-inv.accounts[k.sender].checked >= 60000 {
-						old = append(old, k.sender)
-						seen[k.sender] = true
-					}
-				}
-				sort.Slice(old, func(i, j int) bool { return inv.accounts[old[i]].checked < inv.accounts[old[j]].checked })
-				senders = append(senders, old[:min(8, nonceBatch-liveCount, len(old))]...)
+				senders = append(senders, inv.auditSenders(seen, now.UnixMilli(), min(8, nonceBatch-liveCount))...)
 			}
 			if h.coverage != nil && h.freshLocked() {
 				inv.mergeEarly(now.UnixMilli())
@@ -248,9 +290,13 @@ func (h *poolHub) canPublishLocked() bool {
 
 // Rebuild after each batch. A confirmation can resolve a waiting sender
 // while a request is in flight. Avoid spending the rate budget on it again.
-func waitingSenders(waiting map[entryKey]Tx) []string {
+func (inv *inventory) waitingSenders(budget int) []string {
 	oldest := make(map[string]int64)
-	for k, tx := range waiting {
+	live := make(map[string]bool)
+	for k, tx := range inv.waiting {
+		if !inv.snapshot[tx.ID] {
+			live[k.sender] = true
+		}
 		if at, ok := oldest[k.sender]; !ok || tx.Seen < at {
 			oldest[k.sender] = tx.Seen
 		}
@@ -266,5 +312,25 @@ func waitingSenders(waiting map[entryKey]Tx) []string {
 		}
 		return oldest[a] < oldest[b]
 	})
-	return senders[:min(len(senders), nonceBatch)]
+	// A cold snapshot can contain many batches of old accounts. Fast-track
+	// senders with a bid outside it. Leave a quarter for oldest-first work
+	// under sustained load, borrowing unused capacity in either direction.
+	if len(senders) <= budget || len(live) == 0 || len(live) == len(senders) {
+		return senders[:min(len(senders), budget)]
+	}
+	fast := min(len(live), budget-budget/4)
+	chosen := make([]string, fast, budget)
+	next := 0
+	for _, sender := range senders {
+		if live[sender] && next < fast {
+			chosen[next] = sender
+			next++
+		} else if len(chosen) < budget {
+			chosen = append(chosen, sender)
+		}
+		if next == fast && len(chosen) == budget {
+			break
+		}
+	}
+	return chosen
 }

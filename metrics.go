@@ -144,6 +144,7 @@ func metricsHandler(eth *poolHub, dir string) http.HandlerFunc {
 		}
 		eth.Lock()
 		coverage := eth.coverage.report()
+		timing := eth.coverage.timing()
 		eth.Unlock()
 		stats := map[string]any{}
 		for key, p := range traffic {
@@ -162,7 +163,7 @@ func metricsHandler(eth *poolHub, dir string) http.HandlerFunc {
 			}
 		}
 		metricLock.Lock()
-		b, _ := json.Marshal(map[string]any{"started": started.UnixMilli(), "coverage": coverage, "traffic": stats, "providers": providers, "chains": samples, "db": size, "backup": backup})
+		b, _ := json.Marshal(map[string]any{"started": started.UnixMilli(), "coverage": coverage, "timing": timing, "traffic": stats, "providers": providers, "chains": samples, "db": size, "backup": backup})
 		metricLock.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(b)

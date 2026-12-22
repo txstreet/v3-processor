@@ -54,3 +54,30 @@ The local journal from processor startup through the timestamp of Ethereum block
 For blocks 26,674,407–26,674,419, count each included hash only if first received strictly before its block timestamp. Across 3,055 inclusions PublicNode saw 1,567, TxCity 1,549 and Puddle 1,556. The union was 1,570. All 1,556 Puddle matches were shared. Puddle beat the fastest other socket on 36 of those, with a median lag of 92 ms across the shared set. These results are one short cold start on one machine. They do not measure global propagation, eventual inclusion of the extra hashes or availability during an outage.
 
 Run `CHECK_PUDDLE=1 go test -run TestPuddleLive -v .` from relay with the normal processor stopped to check decoding on a separate test connection. Use `go run . coverage` for the rolling journal summary without opening new provider connections.
+
+## Matched local check at heights 26,682,599–26,682,624
+
+One Mac relay collected PublicNode and TxCity arrivals with Puddle disabled. Two independent HTTP delta readers ran the same default frontend forecast against the same 26 consecutive blocks. Each used its last completed sample strictly before the child timestamp with the correct parent. These are local sampling intervals, not end-to-end browser measurements.
+
+| Target pause | Predictions | Matches | Confirmed hashes in sampled pool | All confirmations |
+| --- | ---: | ---: | ---: | ---: |
+| 2,200 ms | 3,232 | 2,811 | 2,812 | 6,065 |
+| 400 ms | 3,464 | 3,021 | 3,022 | 6,065 |
+
+The socket journal saw 3,120 included hashes in the 15 minutes before their block timestamps. Of the 99 early observations missed by the faster forecast, 97 arrived during the last second, including 46 after the final sample. The remaining 2,945 confirmations had no early observation in these two streams. The sample cannot identify private routing. Keep the default packing rules and canonical nonce checks. Measure the incremental early hashes from any new feed before paying for it.
+
+Separately, a local replay compared the old and new Go sender selectors. It used the first PublicNode observation per hash in the 312 seconds ending at the last block and a synthetic snapshot backlog at startup. The simulation started with no account cache, one batch per second starting 500 ms in, 32 slots, 150 ms modeled response time and no failed reads. It counted how many of the 3,048 early PublicNode inclusions could have a sender checked before the block. It did not simulate transaction execution or predict actual confirmations.
+
+| Starting snapshot senders | Oldest first | Live priority | Account checks per version |
+| --- | ---: | ---: | ---: |
+| 0 | 2,981 | 2,981 | 2,074 |
+| 320 | 2,976 | 2,981 | 2,394 |
+| 1,024 | 2,821 | 2,981 | 3,098 |
+
+The change protects live arrivals during backlog recovery. Normal uncongested batches gave identical results. The dashboard cadence change and this scheduler test measure different effects.
+
+### Following misses through later blocks
+
+The 443 misses above included repeated predictions of the same hash. Tracking each forecast for two more linked blocks yielded 373 matches one block later, 62 two blocks later and eight outstanding at that cutoff. Counting each distinct hash only from its first miss gave 379 hashes. Of those, 311 landed one block later, 62 two later and one 34 later. Two had recorded replacements that confirmed and three remained unresolved through height 26,682,663. This distinction matters when considering age-based pruning.
+
+In a separate local run over 41 linked blocks (26,682,628–26,682,668), 4,146 of 4,736 predictions landed in the targeted block. Of 9,394 confirmations, 4,150 were present in the sampled pool. The journal saw 4,281 hashes early, 432 at or after the block timestamp and no socket observation for 4,681 by analysis time. These runs used different traffic and cannot establish a causal change in precision.

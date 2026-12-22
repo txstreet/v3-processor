@@ -8,7 +8,66 @@ import (
 // Shared by all viewers. Keep at most 15 minutes of raw arrival timestamps
 // and a rolling window of linked block outcomes. No transaction payloads.
 type observationTimes struct{ public, city, puddle int64 }
+
+// Kept off the public comparison endpoint. Shared lag is the average delay
+// after the earliest local receipt, including zero for ties and winners.
+type timingStat struct {
+	Only   int   `json:"only"`
+	First  int   `json:"first"`
+	Shared int   `json:"shared"`
+	Lag    int64 `json:"lagMs"`
+}
+type timings [3]timingStat
+
+func (out *timings) add(t observationTimes, cutoff int64) {
+	times := [3]int64{t.public, t.city, t.puddle}
+	earliest, n, winners := cutoff, 0, 0
+	for i, at := range times {
+		if at <= 0 || at >= cutoff || at < cutoff-evidenceTTL.Milliseconds() {
+			times[i] = 0
+			continue
+		}
+		n++
+		if at < earliest {
+			earliest = at
+			winners = 1
+		} else if at == earliest {
+			winners++
+		}
+	}
+	for i, at := range times {
+		if at == 0 {
+			continue
+		}
+		if n == 1 {
+			out[i].Only++
+			continue
+		}
+		out[i].Shared++
+		out[i].Lag += at - earliest
+		if at == earliest && winners == 1 {
+			out[i].First++
+		}
+	}
+}
+func (c *coverageWindow) timing() map[string]timingStat {
+	if c == nil {
+		return nil
+	}
+	var sums timings
+	for _, b := range c.blocks {
+		for i, v := range b.times {
+			sums[i].Only += v.Only
+			sums[i].First += v.First
+			sums[i].Shared += v.Shared
+			sums[i].Lag += v.Lag
+		}
+	}
+	return map[string]timingStat{"PublicNode": sums[0], "TxCity": sums[1], "Puddle": sums[2]}
+}
+
 type coverageBlock struct {
+	times       timings
 	ID          string `json:"-"`
 	Total       int    `json:"total"`
 	Public      int    `json:"public"`
@@ -73,12 +132,14 @@ func (c *coverageWindow) block(b *Block) {
 	row := coverageBlock{ID: b.ID, Total: len(b.Rows)}
 	for _, tx := range b.Rows {
 		t := c.first[tx.ID]
-		pn := t.public > 0 && t.public < cutoff
+		row.times.add(t, cutoff)
+		lower := cutoff - evidenceTTL.Milliseconds()
+		pn := t.public > 0 && t.public >= lower && t.public < cutoff
 		if pn {
 			row.Public++
 		}
-		city := t.city > 0 && t.city < cutoff
-		if t.puddle > 0 && t.puddle < cutoff {
+		city := t.city > 0 && t.city >= lower && t.city < cutoff
+		if t.puddle > 0 && t.puddle >= lower && t.puddle < cutoff {
 			row.Puddle++
 			if !city && !pn {
 				row.PuddleExtra++
