@@ -10,7 +10,13 @@ Run `go test -race ./...` and `go vet ./...`. The optional peerprobe has its own
 
 With the processor store enabled, TXSTREET_METRICS=1 binds a separate JSON endpoint on 127.0.0.1:9186/metrics for the v3-infra dashboard. Keep it off the public proxy. Counts reset on process restart. WebSocket opens include reconnects and HTTP requests include upgrades. Provider events measure observed arrivals and receipts, including overlap. HTTP timings end at response headers. The public protocol remains unchanged.
 
-Bitcoin audits reconcile the five-minute ID snapshot into the existing delta stream. A failed audit retries after 30 seconds while the sequenced feed remains intact. A sequence gap still requires a new seed.
+### Bitcoin recovery
+
+One shared mempool.space socket keeps reading while an independent HTTP request downloads the complete ID list with a 30-second timeout. The relay reconciles concurrent arrivals, removals and mined IDs before releasing the first priced rows. It repeats the audit every five minutes. An audit failure retries after 30 seconds while the sequenced feed continues. A sequence gap requires a new baseline.
+
+On disconnect, the relay advances the cursor and marks the last inventory as a snapshot (`stream` omitted or false). It expires 45 seconds after the last update. A new block can still remove confirmed rows. During sustained outages, a successful HTTP refresh can extend coverage using only previously priced IDs that still appear in the fresh inventory. This fallback cannot price new arrivals. The collector excludes these snapshots from live pool statistics. When both sources fail, the relay stops serving expired data. Browsers may independently show their last view as reconnecting.
+
+The first retry waits one second and successive delays double up to 20 seconds. No additional provider, key, storage or protocol change is required. To exercise two real connections without starting a server, run `TXSTREET_TEST_BTC=1 go test -run '^TestLiveBitcoinRecovery$' -count=1 -v`. This opt-in test contacts mempool.space, disconnects after a live delta and verifies recovery with the same cache.
 
 ### Shared responses
 

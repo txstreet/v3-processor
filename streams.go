@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,9 +16,8 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// One public socket per active chain, shared by all local viewers. Bind
-// subscriptions before reading the initial inventory so changes during the
-// download wait in the socket buffer. A disconnected stream requires a rebase.
+// Share one primary socket per active chain. Subscribe before downloading
+// the initial inventory. A disconnected stream requires a fresh baseline.
 type poolHub struct {
 	receipts       *receiptCache
 	recoverUntil   int64
@@ -45,22 +45,12 @@ type poolHub struct {
 	ready      chan struct{}
 	current    *book
 	stream     bool
-	// Only the session loop accesses this cache. Revalidate membership
-	// before carrying transaction details across a snapshot or reconnect.
-	btcRows map[string]Tx
-}
-
-func (h *poolHub) bitcoinBook(s *Snapshot) *book {
-	next := newBook(false, s, time.Now().UnixMilli())
-	for id, tx := range h.btcRows {
-		if next.ids[id] {
-			if _, updated := next.rows[id]; !updated {
-				next.rows[id] = tx
-			}
-		}
-	}
-	h.btcRows = next.rows
-	return next
+	// Under the hub lock, revalidate membership before carrying transaction
+	// details across a Bitcoin snapshot or reconnect.
+	btcRows   map[string]Tx
+	btcExpiry time.Time
+	btcHead   *Block
+	btcFetch  func(context.Context) (*Snapshot, error)
 }
 
 func (h *poolHub) connect() (*websocket.Conn, error) {
@@ -239,160 +229,83 @@ func (h *poolHub) session() error {
 		return err
 	}
 	defer c.Close()
-	name := "mempool.space"
-	if h.eth {
-		name = "PublicNode"
+	if !h.eth {
+		defer connected("mempool.space")()
+		return h.bitcoinSession(c)
 	}
-	defer connected(name)()
-	var last uint64
-	var b *book
+	defer connected("PublicNode")()
 	var subID, headsID string
-	seedIndex := 0
-	seedPages := 8
-	seeding := !h.eth
-	seedDeadline := time.Now().Add(15 * time.Second)
-	var nextAudit time.Time
-
+	b, err := h.rebase(false)
+	if err != nil {
+		return err
+	}
 	for !h.idle() {
-		if b == nil || (!h.eth && time.Now().After(nextAudit)) {
-			if h.eth {
-				b, err = h.rebase(subID != "")
-				if err != nil {
-					return err
-				}
-			} else {
-				s, err := h.fetch()
-				nextAudit = time.Now().Add(5 * time.Minute)
-				if b == nil {
-					if err != nil {
-						return err
-					}
-					b = h.bitcoinBook(s)
-				} else if err != nil {
-					// The sequenced stream remains authoritative until a gap.
-					nextAudit = time.Now().Add(30 * time.Second)
-				} else {
-					ids := make(map[string]bool, len(s.IDs))
-					for _, id := range s.IDs {
-						ids[id] = true
-					}
-					h.Lock()
-					b.auditBitcoin(ids)
-					h.Unlock()
-				}
-			}
-		}
 		c.SetReadDeadline(time.Now().Add(18 * time.Second))
-		if h.eth {
-			var msg struct {
-				ID     int
-				Result string
-				Params struct {
-					Subscription string
-					Result       struct {
-						transaction
-						Number string
-					}
-				}
-			}
-			if err := c.ReadJSON(&msg); err != nil {
-				return err
-			}
-			if msg.ID == 2 {
-				headsID = msg.Result // The polling fallback remains active if unsupported.
-				continue
-			}
-			if headsID != "" && msg.Params.Subscription == headsID {
-				hint := headHint{height: num(msg.Params.Result.Number), id: msg.Params.Result.Hash}
-				select {
-				case h.wake <- hint:
-				default:
-				}
-				continue
-			}
-			if msg.Result != "" {
-				subID = msg.Result
-				continue
-			}
-			if subID == "" || msg.Params.Subscription != subID {
-				return errors.New("missing Ethereum subscription")
-			}
-			if msg.Params.Result.included() {
-				continue
-			}
-			tx, err := msg.Params.Result.pending()
-			if err != nil {
-				return err
-			}
-			h.Lock()
-			if h.local.pool != b {
-				h.Unlock()
-				return errors.New("Ethereum inventory reset")
-			}
-			if len(h.local.waiting) >= 12000 {
-				h.Unlock()
-				return errors.New("nonce checks backlogged")
-			}
-			b.begin()
-			h.local.stage(tx, b.at)
-			observedAt := time.Now().UnixMilli()
-			h.coverage.note(tx.ID, observedAt, "publicnode")
-			h.stream = true
-			h.Unlock()
-			h.arrival(arrival{At: observedAt, ID: tx.ID, From: tx.From, Nonce: tx.Nonce})
-		} else {
-			var msg btcMessage
-			if err := c.ReadJSON(&msg); err != nil {
-				return err
-			}
-			// Fetch each bulk page once on the same socket. After startup,
-			// track full arrivals only. The order and membership of these
-			// pages have no role in TxStreet's block builder.
-			advance := seeding && msg.Projection != nil && msg.Projection.Index == seedIndex && msg.Projection.BlockTransactions != nil
-			if seeding && len(msg.Blocks) > 0 {
-				seedPages = min(8, len(msg.Blocks))
-			}
-			h.Lock()
-			err := b.bitcoin(msg, &last)
-			if advance {
-				seedIndex++
-			}
-			finishSeed := seeding && (seedIndex >= seedPages || time.Now().After(seedDeadline))
-			if finishSeed {
-				seeding = false
-				seedIndex = -1
-				// The first client gets an atomic seed, never a sequence of
-				// artificial mass boardings. All following polls use deltas.
-				b.edits = nil
-				b.floor = b.at
-			}
-			if err != nil {
-				h.current = nil
-			} else if !seeding {
-				h.publishLocked(b, last > 0)
-			}
-			h.Unlock()
-			if err != nil {
-				return err
-			}
-			if msg.Changes != nil && h.incoming != nil {
-				at := time.Now().UnixMilli()
-				for _, id := range msg.Changes.Added {
-					h.arrival(arrival{At: at, ID: id})
-				}
-			}
-			if advance || finishSeed {
-				c.SetWriteDeadline(time.Now().Add(5 * time.Second))
-				if err = c.WriteJSON(map[string]any{"track-mempool-block": seedIndex}); err != nil {
-					return err
+		var msg struct {
+			ID     int
+			Result string
+			Params struct {
+				Subscription string
+				Result       struct {
+					transaction
+					Number string
 				}
 			}
 		}
+		if err := c.ReadJSON(&msg); err != nil {
+			return err
+		}
+		if msg.ID == 2 {
+			headsID = msg.Result // The polling fallback remains active if unsupported.
+			continue
+		}
+		if headsID != "" && msg.Params.Subscription == headsID {
+			hint := headHint{height: num(msg.Params.Result.Number), id: msg.Params.Result.Hash}
+			select {
+			case h.wake <- hint:
+			default:
+			}
+			continue
+		}
+		if msg.Result != "" {
+			subID = msg.Result
+			continue
+		}
+		if subID == "" || msg.Params.Subscription != subID {
+			return errors.New("missing Ethereum subscription")
+		}
+		if msg.Params.Result.included() {
+			continue
+		}
+		tx, err := msg.Params.Result.pending()
+		if err != nil {
+			return err
+		}
+		h.Lock()
+		if h.local.pool != b {
+			h.Unlock()
+			return errors.New("Ethereum inventory reset")
+		}
+		if len(h.local.waiting) >= 12000 {
+			h.Unlock()
+			return errors.New("nonce checks backlogged")
+		}
+		b.begin()
+		h.local.stage(tx, b.at)
+		observedAt := time.Now().UnixMilli()
+		h.coverage.note(tx.ID, observedAt, "publicnode")
+		h.stream = true
+		h.Unlock()
+		h.arrival(arrival{At: observedAt, ID: tx.ID, From: tx.From, Nonce: tx.Nonce})
 	}
 	return nil
 }
 func (h *poolHub) run() {
-	if h.eth && h.readHead != nil {
+	if !h.eth {
+		h.runBitcoin()
+		return
+	}
+	if h.readHead != nil {
 		done := make(chan struct{})
 		defer close(done)
 		go h.audit(done)
@@ -440,7 +353,6 @@ func (h *poolHub) run() {
 		}
 		if h.idleLocked() {
 			h.ready = nil
-			h.btcRows = nil
 			h.Unlock()
 			return
 		}
@@ -453,14 +365,8 @@ func (h *poolHub) run() {
 				time.Sleep(20 * time.Second)
 				continue
 			}
-			if h.eth {
-				if _, e := h.rebase(false); e != nil {
-					h.publish(nil, false)
-				}
-			} else if s, e := h.fetch(); e != nil {
+			if _, e := h.rebase(false); e != nil {
 				h.publish(nil, false)
-			} else {
-				h.publish(h.bitcoinBook(s), false)
 			}
 			time.Sleep(20 * time.Second)
 		}
@@ -484,7 +390,7 @@ func (h *poolHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
 	h.Lock()
 	b := h.current
-	if b == nil || h.eth && h.readHead != nil && !h.canPublishLocked() {
+	if b == nil || h.bitcoinExpiredLocked(time.Now()) || h.eth && h.readHead != nil && !h.canPublishLocked() {
 		h.Unlock()
 		http.Error(w, "Pending unavailable", 503)
 		return
@@ -606,7 +512,7 @@ func registerPools(mux *http.ServeMux) *poolHub {
 			http.Error(w, "Unknown pending source", http.StatusBadRequest)
 		}
 	})
-	eth.btc = &poolHub{fetch: btcPool}
+	eth.btc = &poolHub{btcFetch: btcPool}
 	mux.Handle("GET /pool/btc", eth.btc)
 	return eth
 }

@@ -41,6 +41,9 @@ func read(url string, payload []byte, result any) error {
 	} else {
 		res, err = client.Post(url, "application/json", bytes.NewReader(payload))
 	}
+	return decodeResponse(res, err, result)
+}
+func decodeResponse(res *http.Response, err error, result any) error {
 	if err != nil {
 		return err
 	}

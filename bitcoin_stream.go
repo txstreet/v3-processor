@@ -99,13 +99,29 @@ func (b *book) bitcoin(msg btcMessage, last *uint64) error {
 	if p != nil && p.BlockTransactions == nil && c == nil {
 		return nil
 	}
-	b.begin()
+	// Invalid frames must leave even a disconnected display snapshot intact.
+	var projected []Tx
+	if p != nil && p.BlockTransactions != nil {
+		projected = make([]Tx, 0, len(p.BlockTransactions))
+		for _, row := range p.BlockTransactions {
+			tx, err := row.transaction()
+			if err != nil {
+				return err
+			}
+			projected = append(projected, tx)
+		}
+	}
 	if c != nil {
-		*last = c.Sequence
 		for _, id := range c.Added {
 			if !validHash(id) {
 				return errors.New("invalid added id")
 			}
+		}
+	}
+	b.begin()
+	if c != nil {
+		*last = c.Sequence
+		for _, id := range c.Added {
 			if !b.ids[id] {
 				b.ids[id] = true
 				b.mark(id)
@@ -150,14 +166,10 @@ func (b *book) bitcoin(msg btcMessage, last *uint64) error {
 		if *last == 0 {
 			*last = p.Sequence
 		}
-		for _, row := range p.BlockTransactions {
-			tx, err := row.transaction()
-			if err != nil {
-				return err
-			}
-			// Ignore IDs missing from our full inventory and preserve richer
-			// live inputs on overlap between a snapshot and an arrival.
-			if _, ok := b.rows[tx.ID]; !ok && b.ids[tx.ID] {
+		for _, tx := range projected {
+			// Before the first inventory, stage rows privately. seedBitcoin
+			// filters them before publication. Preserve richer live inputs.
+			if _, ok := b.rows[tx.ID]; !ok && (b.ids[tx.ID] || b.baseline == 0) {
 				b.put(tx)
 			}
 		}

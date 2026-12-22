@@ -45,7 +45,7 @@ func TestSenderReplacementAndConfirmation(t *testing.T) {
 func TestBitcoinNeedsOnlyInventoryForBaseline(t *testing.T) {
 	id := strings.Repeat("a", 64)
 	responses(t, `["`+id+`"]`)
-	s, err := btcPool()
+	s, err := readBitcoinIDs(t.Context(), client)
 	if err != nil || s.Total != 1 || s.IDs[0] != id || s.Blocks != nil {
 		t.Fatal(s, err)
 	}

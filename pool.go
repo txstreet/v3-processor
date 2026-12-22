@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"math/big"
+	"net/http"
 	"sort"
 	"strings"
+	"time"
 )
 
 type Projection struct {
@@ -108,12 +111,40 @@ func ethereumSnapshot(endpoint string) (*Snapshot, error) {
 	s.Total = len(s.Pending)
 	return s, nil
 }
-func btcPool() (*Snapshot, error) { return utxoPool(btcBase) }
+
+// The inventory is several MB. Give it its own connection and deadline so a
+// stalled transfer cannot tie up the head/fee connection or the socket reader.
+func btcPool(ctx context.Context) (*Snapshot, error) {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DisableKeepAlives = true
+	defer transport.CloseIdleConnections()
+	var rt http.RoundTripper = transport
+	if _, ok := client.Transport.(measuredTransport); ok {
+		rt = measuredTransport{transport}
+	}
+	return readBitcoinIDs(ctx, &http.Client{Transport: rt, Timeout: 30 * time.Second})
+}
+func readBitcoinIDs(ctx context.Context, httpClient *http.Client) (*Snapshot, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, btcBase+"/mempool/txids", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "TxStreet/3.0 (+https://txstreet.com)")
+	res, err := httpClient.Do(req)
+	s := &Snapshot{}
+	if err := decodeResponse(res, err, &s.IDs); err != nil {
+		return nil, err
+	}
+	return validateUTXO(s, btcBase)
+}
 func utxoPool(base string) (*Snapshot, error) {
 	s := &Snapshot{}
 	if err := read(base+"/mempool/txids", nil, &s.IDs); err != nil {
 		return nil, err
 	}
+	return validateUTXO(s, base)
+}
+func validateUTXO(s *Snapshot, base string) (*Snapshot, error) {
 	if s.IDs == nil {
 		return nil, errors.New("missing ids")
 	}

@@ -254,7 +254,7 @@ func (c *collector) blockStats(b *Block, values map[string]float64) {
 func (h *poolHub) observations() observedPool {
 	h.Lock()
 	defer h.Unlock()
-	if h.current == nil || h.eth && !h.canPublishLocked() {
+	if h.current == nil || !h.btcExpiry.IsZero() || h.eth && !h.canPublishLocked() {
 		return nil
 	}
 	ids := make(observedPool, len(h.current.ids))
@@ -328,6 +328,9 @@ func (p *processor) collect(chain string, h *poolHub, ltc func() *Snapshot, head
 			}
 		}
 		if h != nil {
+			if chain == "btc" && b != nil {
+				h.confirmBitcoin(b)
+			}
 			pool = h.observations()
 		} else if s := ltc(); s != nil {
 			pool = make(observedPool, len(s.IDs))

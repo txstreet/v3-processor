@@ -131,7 +131,7 @@ func (h *poolHub) streamClient(w http.ResponseWriter, r *http.Request) {
 		}
 		h.Lock()
 		b := h.current
-		if b == nil || h.eth && !h.canPublishLocked() {
+		if b == nil || h.bitcoinExpiredLocked(time.Now()) || h.eth && !h.canPublishLocked() {
 			h.Unlock()
 			return
 		}
