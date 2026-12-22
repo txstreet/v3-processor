@@ -26,6 +26,9 @@ func quantityNonce(raw string) (uint64, error) {
 // Pin all reads to one canonical hash. A load-balanced "latest" can return
 // counts from different heads within one batch. Never treat a missing ID as 0.
 func accountCounts(hash string, senders []string) (map[string]uint64, error) {
+	return accountCountsAt(publicRPC, hash, senders)
+}
+func accountCountsAt(endpoint, hash string, senders []string) (map[string]uint64, error) {
 	requests := make([]any, len(senders))
 	tag := map[string]any{"blockHash": hash, "requireCanonical": true}
 	for i, sender := range senders {
@@ -40,7 +43,7 @@ func accountCounts(hash string, senders []string) (map[string]uint64, error) {
 		Result string
 		Error  json.RawMessage
 	}
-	if err = read(publicRPC, payload, &results); err != nil {
+	if err = read(endpoint, payload, &results); err != nil {
 		return nil, err
 	}
 	counts := map[string]uint64{}
@@ -102,7 +105,15 @@ func (h *poolHub) verifyBatch(inv *inventory, senders []string, audit bool) erro
 		return nil
 	}
 	h.nextBatch = time.Now().Add(time.Second)
-	counts, err := accountCounts(hash, batch)
+	counts, err := liveRead(publicRPC, func(provider string) (map[string]uint64, error) {
+		// Flashbots accepts five reads per batch. Leave the other senders in
+		// the inventory for the next audit. The shared lock also covers TxCity.
+		if provider == fallbackRPC {
+			h.nextBatch = time.Now().Add(5 * time.Second)
+			return accountCountsAt(provider, hash, batch[:min(5, len(batch))])
+		}
+		return accountCounts(hash, batch)
+	})
 	if err != nil {
 		h.nextBatch = time.Now().Add(8 * time.Second)
 		h.Lock()

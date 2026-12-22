@@ -79,6 +79,11 @@ func main() {
 	if done {
 		return
 	}
+	path, err := publicNodePath()
+	if err != nil {
+		log.Fatal(err)
+	}
+	ethHTTPClient = &ethHTTP{keyPath: path}
 	metricsOn := store != nil && os.Getenv("TXSTREET_METRICS") == "1"
 	if metricsOn {
 		client.Transport = measuredTransport{http.DefaultTransport}

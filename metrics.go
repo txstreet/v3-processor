@@ -23,6 +23,7 @@ var traffic = map[string]*counters{"eth": {}, "btc": {}, "ltc": {}, "other": {}}
 var started = time.Now()
 
 type upstream struct {
+	RetryAt                                                   int64
 	Connected                                                 bool
 	Disconnects, Events, Last, Calls, Errors, Limited, Millis int64
 }
@@ -32,7 +33,7 @@ type chainSample struct {
 }
 
 var metricLock sync.Mutex
-var providers = map[string]*upstream{"PublicNode": {}, "Puddle": {}, "Puddle receipts": {}, "TxCity": {}, "mempool.space": {}, "Litecoin Space": {}, "Tatum": {}}
+var providers = map[string]*upstream{"Flashbots": {}, "PublicNode": {}, "Puddle": {}, "Puddle receipts": {}, "TxCity": {}, "mempool.space": {}, "Litecoin Space": {}, "Tatum": {}}
 var samples = map[string]chainSample{}
 
 func noteSample(chain string, b *Block, pool observedPool) {
@@ -77,7 +78,7 @@ type measuredTransport struct{ http.RoundTripper }
 func (t measuredTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	at := time.Now()
 	res, err := t.RoundTripper.RoundTrip(r)
-	name := map[string]string{"ethereum-rpc.publicnode.com": "PublicNode", "ethereum-mainnet.gateway.tatum.io": "Tatum", "mempool.space": "mempool.space", "litecoinspace.org": "Litecoin Space"}[r.URL.Hostname()]
+	name := map[string]string{"rpc.flashbots.net": "Flashbots", "ethereum-rpc.publicnode.com": "PublicNode", "ethereum-mainnet.gateway.tatum.io": "Tatum", "mempool.space": "mempool.space", "litecoinspace.org": "Litecoin Space"}[r.URL.Hostname()]
 	if p := providers[name]; p != nil {
 		metricLock.Lock()
 		p.Calls++

@@ -39,6 +39,9 @@ func read(url string, payload []byte, result any) error {
 		req.Header.Set("User-Agent", "TxStreet/3.0 (+https://txstreet.com)")
 		res, err = client.Do(req)
 	} else {
+		if ethHTTPClient != nil && (url == publicRPC || url == fallbackRPC) {
+			return ethHTTPClient.post(url, payload, result)
+		}
 		res, err = client.Post(url, "application/json", bytes.NewReader(payload))
 	}
 	return decodeResponse(res, err, result)
@@ -154,12 +157,18 @@ func gasHistory(window []*Block) []gasHistoryBlock {
 func num(s string) uint64                      { v, _ := strconv.ParseUint(s, 0, 64); return v }
 func ethereum(previous *Block) (*Block, error) { return liveEthereum(previous, nil) }
 func liveEthereum(previous *Block, cache *receiptCache) (*Block, error) {
-	var head string
-	if err := rpc("eth_blockNumber", []any{}, &head); err != nil {
+	head, err := liveRead(publicRPC, func(endpoint string) (string, error) {
+		var head string
+		if err := rpcAt(endpoint, "eth_blockNumber", []any{}, &head); err != nil {
+			return "", err
+		}
+		if num(head) == 0 || previous != nil && num(head) < previous.Height {
+			return "", errors.New("lagging Ethereum provider")
+		}
+		return head, nil
+	})
+	if err != nil {
 		return nil, err
-	}
-	if previous != nil && num(head) < previous.Height {
-		return nil, errors.New("lagging Ethereum provider")
 	}
 	if previous != nil && previous.Height == num(head) && time.Since(time.Unix(previous.Timestamp, 0)) < 30*time.Second {
 		return previous, nil
@@ -168,13 +177,16 @@ func liveEthereum(previous *Block, cache *receiptCache) (*Block, error) {
 }
 
 func ethereumBlock(key string, byHash bool) (*Block, error) {
-	return evmBlock(publicRPC, key, byHash, false)
+	return readBlockAt(publicRPC, key, byHash, false, nil)
 }
 
 func evmBlock(endpoint, key string, byHash, checkpoint bool) (*Block, error) {
 	return readEVMBlock(endpoint, key, byHash, checkpoint, nil)
 }
 func readEVMBlock(endpoint, key string, byHash, checkpoint bool, cache *receiptCache) (*Block, error) {
+	return liveRead(endpoint, func(provider string) (*Block, error) { return readBlockAt(provider, key, byHash, checkpoint, cache) })
+}
+func readBlockAt(endpoint, key string, byHash, checkpoint bool, cache *receiptCache) (*Block, error) {
 	method := "eth_getBlockByNumber"
 	if byHash {
 		method = "eth_getBlockByHash"
@@ -212,8 +224,18 @@ func readEVMBlock(endpoint, key string, byHash, checkpoint bool, cache *receiptC
 		if receipts != nil {
 			source = "puddle"
 		} else {
-			source = "publicnode"
-			if rpcAt(endpoint, "eth_getBlockReceipts", []any{b.Hash}, &receipts) != nil || len(receipts) != len(b.Transactions) {
+			var err error
+			source, err = liveRead(endpoint, func(provider string) (string, error) {
+				receipts = nil
+				if err := rpcAt(provider, "eth_getBlockReceipts", []any{b.Hash}, &receipts); err != nil {
+					return "", err
+				}
+				if provider == fallbackRPC {
+					return "flashbots", nil
+				}
+				return "publicnode", nil
+			})
+			if err != nil || len(receipts) != len(b.Transactions) {
 				receipts = nil
 				source = "unavailable"
 			}

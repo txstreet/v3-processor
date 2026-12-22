@@ -6,10 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
-	"os"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -57,17 +54,11 @@ func (h *poolHub) connect() (*websocket.Conn, error) {
 	endpoint := "wss://mempool.space/api/v1/ws"
 	if h.eth {
 		endpoint = "wss://ethereum-rpc.publicnode.com"
-		key := strings.TrimSpace(os.Getenv("PUBLICNODE_API_KEY"))
-		if key == "" {
-			raw, err := os.ReadFile(".env.publicnode.local")
-			if err != nil && !os.IsNotExist(err) {
-				return nil, errors.New("cannot read local PublicNode key")
-			}
-			key = strings.TrimSpace(string(raw))
+		path, err := publicNodePath()
+		if err != nil {
+			return nil, err
 		}
-		if key != "" {
-			endpoint += "/" + url.PathEscape(key)
-		}
+		endpoint += path
 	}
 	d := websocket.Dialer{HandshakeTimeout: 6 * time.Second, EnableCompression: true}
 	c, _, err := d.Dial(endpoint, nil)

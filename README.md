@@ -33,3 +33,19 @@ The private metrics endpoint includes per-provider timing over the linked covera
 Existing account audits reserve up to half their rotating slots for long sender sequences missing the confirmed next nonce. The remaining slots still rotate by age. A recheck can advance a stale account floor, but never manufactures a missing transaction or makes a gap eligible without canonical evidence.
 
 When an Ethereum snapshot creates a backlog, senders with a waiting bid outside the current primary snapshot get up to three quarters of the batch first. The rest goes to the oldest remaining senders, including snapshot accounts. A sender with several bids uses one check. The normal limit stays at 32 accounts per second and the recovery limit at 16. This changes check order only. All unknown senders still need a canonical nonce before publication.
+
+### Ethereum HTTP recovery
+
+The relay uses the optional PublicNode credential for HTTPS and WebSockets.
+Only PublicNode receives that credential. An HTTP rejection (401–403) pauses
+requests for five minutes. A 429 pauses requests for at least a minute.
+Longer Retry-After values take precedence. One request probes recovery.
+The private provider metrics expose RetryAt as Unix seconds, zero when healthy.
+
+Flashbots backs up Ethereum head, block, receipt and canonical sender reads.
+During failover, sender verification slows to five per five seconds. Unchecked
+senders wait for verification. The relay caps backup reads at 550 per rolling
+five minutes and reserves the final 50 for non-batch requests. See the
+[provider limits](https://docs.flashbots.net/flashbots-protect/ratelimiting).
+This does not replace the pending streams or supply a txpool snapshot.
+If both paths fail, the normal head freshness checks still stop publication.
