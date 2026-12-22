@@ -2,6 +2,12 @@
 
 Go processor for live chain data, mempool reconciliation and statistics.
 
+Monero Street shares one on-demand public ZeroMQ subscription across connected viewers. The relay subscribes to `json-minimal-txpool_add` using the [Monero notification format](https://github.com/monero-project/monero/blob/master/docs/ZMQ.md). No local daemon or libzmq is required. Set `TXSTREET_XMR_ZMQ` to a comma-separated list of publisher host:port pairs. Set it to an empty string to disable push. Custom RPC nodes disable default publishers unless explicitly configured. Public publishers come from [Gupax's remote node list](https://github.com/gupax-io/gupax/blob/v1.3.10/src/node.rs). They are unauthenticated and availability varies. Provisional arrivals have up to ten seconds of grace at reconciliation while the head is unchanged. Only RPC data populates confirmed blocks.
+
+The relay also shares an on-demand mainnet snapshot across viewers. Set `TXSTREET_XMR_NODES` to a comma-separated list of daemon base URLs to override the public defaults. The relay waits three seconds between successful refreshes. Each refresh checks pool hashes and fetches missing transactions in batches. A transaction that enters and leaves between polls can be missed. An incomplete pool yields blocks only.
+
+Use `GET /street/xmr` for a snapshot. On `/stream/xmr` send the text `0` over WebSocket, then send the decimal `at` cursor after each response. Replace state on a full snapshot. Apply additions and removals only when `base` matches the previous cursor. Request a fresh snapshot on mismatch. A null pending list signals unavailable data. An empty list means an observed empty pool.
+
 Use Go 1.26 or newer. Run `go run .` here and check http://127.0.0.1:5183/processor/health after startup. SQLite state and daily backups live under data. No API key is required. Optional PUBLICNODE_API_KEY and PUDDLE_API_KEY belong only in the server environment. TXSTREET_WEB_ORIGIN accepts one frontend origin or a comma-separated list of exact origins for HTTP and WebSockets. Omit trailing slashes.
 
 Run `go test -race ./...` and `go vet ./...`. The optional peerprobe has its own module. Check changes to the wire format against [v3-protocol](https://github.com/txstreet/v3-protocol). The embedded contracts.json comes from v3-registry. Use `go run . backup FILE` then `go run . verify FILE` for a new snapshot.

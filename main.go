@@ -43,7 +43,7 @@ var rollupsEnabled = os.Getenv("VITE_ROLLUPS") == "1"
 
 func capabilities(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	modules := []string{"scenario", "fees", "blocks", "statistics", "market", "pool", "pool-deltas", "pool-comparison", "registry", "observed-projects", "transactions", "search", "head", "receipts", "outspends", "utxos"}
+	modules := []string{"xmr-websocket", "scenario", "fees", "blocks", "statistics", "market", "pool", "pool-deltas", "pool-comparison", "registry", "observed-projects", "transactions", "search", "head", "receipts", "outspends", "utxos"}
 	if os.Getenv("TXSTREET_EPHEMERAL") != "1" {
 		modules = append(modules, "series", "pool-websocket")
 		if os.Getenv("TXSTREET_CITY_STREAM") == "1" {
@@ -57,7 +57,7 @@ func capabilities(w http.ResponseWriter, r *http.Request) {
 		modules = append(modules, "eth-history")
 	}
 	json.NewEncoder(w).Encode(map[string]any{
-		"profile": "street-lab/1", "networks": []string{"eth", "btc", "ltc"},
+		"streetSources": map[string]string{"xmr": "/street/xmr"}, "profile": "street-lab/1", "networks": []string{"eth", "btc", "ltc"},
 		"modules":      modules,
 		"blockSources": map[string]string{"eth": "PublicNode", "btc": "mempool.space", "ltc": "Litecoin Space"},
 		"poolSources":  map[string][]poolSource{"eth": {{"publicnode", "TxStreet Pool", 1100}, {"txcity", "TxCity · limited", 1500}}},
@@ -129,6 +129,9 @@ func main() {
 	if rollupsEnabled {
 		registerRollups(http.DefaultServeMux)
 	}
+	xmr := newMonero()
+	http.Handle("GET /street/xmr", xmr)
+	http.HandleFunc("GET /stream/xmr", xmr.stream)
 	registerSearch(http.DefaultServeMux)
 	registerHistory(http.DefaultServeMux, os.Getenv("ETHERSCAN_API_KEY"))
 	ltc := registerLitecoin(http.DefaultServeMux)
