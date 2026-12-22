@@ -57,9 +57,9 @@ func capabilities(w http.ResponseWriter, r *http.Request) {
 		modules = append(modules, "eth-history")
 	}
 	json.NewEncoder(w).Encode(map[string]any{
-		"streetSources": map[string]string{"xmr": "/street/xmr"}, "profile": "street-lab/1", "networks": []string{"eth", "btc", "ltc"},
+		"streetSources": map[string]string{"xmr": "/street/xmr"}, "profile": "street-lab/1", "networks": []string{"eth", "btc", "ltc", "bch"},
 		"modules":      modules,
-		"blockSources": map[string]string{"eth": "PublicNode", "btc": "mempool.space", "ltc": "Litecoin Space"},
+		"blockSources": map[string]string{"eth": "PublicNode", "btc": "mempool.space", "ltc": "Litecoin Space", "bch": "Chaingraph"},
 		"poolSources":  map[string][]poolSource{"eth": {{"publicnode", "TxStreet Pool", 1100}, {"txcity", "TxCity · limited", 1500}}},
 	})
 }
@@ -130,11 +130,13 @@ func main() {
 		registerRollups(http.DefaultServeMux)
 	}
 	xmr := newMonero()
+	registerCityPools(http.DefaultServeMux, xmr)
 	http.Handle("GET /street/xmr", xmr)
 	http.HandleFunc("GET /street/xmr/{kind}/{id}", xmr.record)
 	http.HandleFunc("GET /stream/xmr", xmr.stream)
 	registerSearch(http.DefaultServeMux)
 	registerHistory(http.DefaultServeMux, os.Getenv("ETHERSCAN_API_KEY"))
+	registerCash(http.DefaultServeMux)
 	ltc := registerLitecoin(http.DefaultServeMux)
 	registerRegistry(http.DefaultServeMux, eth.projects)
 	go eth.projects.run()

@@ -406,7 +406,7 @@ type cache struct {
 
 func registerLive(mux *http.ServeMux, eth *poolHub) map[string]func() (*Block, error) {
 	readers := map[string]func() (*Block, error){}
-	for chain, fetch := range map[string]func(*Block) (*Block, error){"eth": func(prev *Block) (*Block, error) { return liveEthereum(prev, eth.receipts) }, "btc": bitcoin, "ltc": litecoin} {
+	for chain, fetch := range map[string]func(*Block) (*Block, error){"eth": func(prev *Block) (*Block, error) { return liveEthereum(prev, eth.receipts) }, "btc": bitcoin, "ltc": litecoin, "bch": cashLatest} {
 		c := new(cache)
 		var recent []*Block
 		readHead := func(hint headHint) (*Block, error, []*Block, *blockResponses) {
@@ -415,6 +415,9 @@ func registerLive(mux *http.ServeMux, eth *poolHub) map[string]func() (*Block, e
 			ttl := 2 * time.Second
 			if chain != "eth" {
 				ttl = 12 * time.Second
+			}
+			if chain == "bch" && c.b == nil && c.err != nil {
+				ttl = 4 * time.Second
 			}
 			wake := hint.id != "" && c.b != nil && hint.height >= c.b.Height && hint.id != c.b.ID
 			if wake || time.Since(c.last) > ttl {

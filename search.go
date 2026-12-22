@@ -40,7 +40,7 @@ func registerSearch(mux *http.ServeMux) {
 		}
 		lookupJSON(w, rows)
 	})
-	for _, chain := range []string{"eth", "btc", "ltc"} {
+	for _, chain := range []string{"eth", "btc", "ltc", "bch"} {
 		mux.HandleFunc("GET /blocks/"+chain+"/{id}", func(w http.ResponseWriter, r *http.Request) {
 			id := strings.ToLower(r.PathValue("id"))
 			height, err := strconv.ParseUint(id, 10, 32)
@@ -56,6 +56,8 @@ func registerSearch(mux *http.ServeMux) {
 					key = "0x" + strconv.FormatUint(height, 16)
 				}
 				block, err = ethereumBlock(key, hash)
+			} else if chain == "bch" {
+				block, err = cashByKey(id)
 			} else {
 				block, err = utxoByKey(explorerBase(chain), id, hash, height)
 			}
@@ -68,7 +70,7 @@ func registerSearch(mux *http.ServeMux) {
 		})
 		mux.HandleFunc("GET /address/"+chain+"/{id}", func(w http.ResponseWriter, r *http.Request) {
 			id := r.PathValue("id")
-			if !addressFormats[chain].MatchString(id) {
+			if chain == "bch" || !addressFormats[chain].MatchString(id) {
 				http.Error(w, "Invalid address format", 400)
 				return
 			}
@@ -137,6 +139,17 @@ func utxoByKey(base, id string, hash bool, height uint64) (*Block, error) {
 // A hash alone does not specify the network or object type. Only accept
 // responses that include the exact requested ID. Unavailable is inconclusive.
 func identifyHash(chain, id, source string) string {
+	if chain == "bch" {
+		if _, e := cashLookup(id); e == nil {
+			return "tx"
+		}
+		if strings.HasPrefix(id, "000000") {
+			if _, e := cashByKey(id); e == nil {
+				return "block"
+			}
+		}
+		return ""
+	}
 	if chain == "eth" {
 		var obj struct{ Hash string }
 		if source == "tatum" && rpcAt(tatumRPC, "eth_getTransactionByHash", []any{id}, &obj) == nil && obj.Hash == id {

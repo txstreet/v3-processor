@@ -19,7 +19,7 @@ type counters struct {
 	Active, Opens, Bytes, Frames, Snapshots, Requests, HTTPBytes atomic.Int64
 }
 
-var traffic = map[string]*counters{"eth": {}, "btc": {}, "ltc": {}, "xmr": {}, "other": {}}
+var traffic = map[string]*counters{"eth": {}, "btc": {}, "ltc": {}, "xmr": {}, "bch": {}, "other": {}}
 var started = time.Now()
 
 type upstream struct {

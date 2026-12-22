@@ -57,3 +57,17 @@ This does not replace the pending streams or supply a txpool snapshot.
 If both paths fail, the normal head freshness checks still stop publication.
 
 Monero explorer records use `GET /street/xmr/tx/{hash}` and `GET /street/xmr/block/{hash}`. Both take lowercase 64-digit public hashes. A pending result includes the current pool for forecasting. A confirmed result contains the containing block, null pending and the observed tip height. The weight limit belongs to the current tip. Older blocks have no reported historical limit. When the record is outside the snapshot the relay queries configured mainnet nodes by public hash. Lookups require available block data and decodable RingCT fees. Miner transactions and pre-RingCT history are outside this view. Never supply wallet keys or addresses.
+
+### Bitcoin Cash
+
+The BCH street uses the Chaingraph GraphQL endpoint at https://gql.chaingraph.pat.mn/v1/graphql. Set `TXSTREET_BCH_GRAPH` to select a compatible instance exposing the `graph-mainnet` node. Confirm capacity and usage terms before public deployment.
+
+The relay shares a 10-second pending snapshot and a 12-second block cache across viewers. The pool represents one node. A count mismatch, duplicate, invalid row or pool above the 10,000-row query limit makes the snapshot unavailable. Block and transaction lookups use the same provider. Address history and persisted chart series are unavailable. The street uses serialized bytes, sat/B and a 32 MB forecast reference. The actual block limit is adaptive. Pending rows include parent IDs only for dependencies observed in the same snapshot.
+
+The first recognized P2SH32 spend in input order determines the primary doorway. The relay matches the committed redeem program against Cauldron, Guanaco v1 and AnyHedge v0.12. These matches include withdrawals and redemptions. New pools with no revealed program and unsupported versions may be unclassified. Next come the ParyonUSD, [Moria v2](https://docs.moria.money/technical/deployment/), retired MUSD v1 and Delphi oracle categories on either side, other CashTokens, CashFusion, SLP or Memo markers, generic OP_RETURN and finally unclassified transfers. Markers do not establish wallet identity or token validity.
+
+`GET /bch/tx/{id}` adds ordered vin and vout, output spends observed by the node, scripts, version, locktime and one-based block position when confirmed. Individual input protocols and token categories remain available even when the primary doorway differs. CashToken quantities are raw decimal strings. Reviewed categories include asset names and decimal precision for display. NFT commitments are hex. CashAddr strings identify standard locking scripts, which cannot reveal the original payment address variant. The relay checks input and output totals against fees for non-coinbase lookups.
+
+### Optional TxCity pending lists
+
+The per-network selector uses `/city/btc`, `/city/ltc`, `/city/bch` and `/city/xmr` on demand. Ethereum keeps its existing `/pool/eth?source=txcity` path. Each list is a limited provider view. Counts refer to returned rows and transfer totals can be rounded. The Bitcoin-family lists do not carry full transaction scripts or dependency graphs. Use the regular transaction lookup to inspect individual records. Confirmed blocks still use the primary provider. Switching sources replaces the pending view and does not merge inventories.

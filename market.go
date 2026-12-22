@@ -27,10 +27,10 @@ func registerMarket(mux *http.ServeMux) {
 		if time.Now().After(next) {
 			next = time.Now().Add(2 * time.Minute)
 			var quotes []quote
-			if read("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitcoin,ethereum,litecoin,monero", nil, &quotes) == nil {
+			if read("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitcoin,ethereum,litecoin,monero,bitcoin-cash", nil, &quotes) == nil {
 				cached = map[string]quote{}
 				for _, q := range quotes {
-					chain := map[string]string{"bitcoin": "btc", "ethereum": "eth", "litecoin": "ltc", "monero": "xmr"}[q.ID]
+					chain := map[string]string{"bitcoin": "btc", "ethereum": "eth", "litecoin": "ltc", "monero": "xmr", "bitcoin-cash": "bch"}[q.ID]
 					if chain != "" && q.Price > 0 && !q.Updated.IsZero() {
 						cached[chain] = q
 					}
