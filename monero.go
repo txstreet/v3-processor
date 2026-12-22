@@ -20,7 +20,7 @@ import (
 )
 
 // The Monero street uses the same StreetSnapshot contract as native extensions.
-// Only aggregate node queries leave the relay. Never forward viewer lookups.
+// Street polling is aggregate. Explicit historical lookups use public hashes only.
 type xmrRow struct {
 	provisional bool
 	ID          string  `json:"id"`
@@ -55,6 +55,7 @@ type xmrArrival struct {
 	count, size int
 }
 type xmrFeed struct {
+	records           xmrRecords
 	viewers           int
 	cancel            context.CancelFunc
 	changed           chan struct{}
@@ -241,33 +242,11 @@ func (n xmrNode) read(ctx context.Context, old *xmrPacket) (*xmrPacket, error) {
 		}
 	}
 	if p.Block.ID == "" {
-		var response struct {
-			Result struct {
-				Status string
-				Hashes []string `json:"tx_hashes"`
-				Header struct {
-					Hash      string
-					Parent    string `json:"prev_hash"`
-					Height    uint64
-					Weight    uint64 `json:"block_weight"`
-					Count     int    `json:"num_txes"`
-					Timestamp int64
-					Orphan    bool `json:"orphan_status"`
-				} `json:"block_header"`
-			}
-		}
-		if n.get(ctx, "json_rpc", map[string]any{"jsonrpc": "2.0", "id": "0", "method": "get_block", "params": map[string]any{"height": info.Height - 1}}, &response) != nil {
-			return nil, badXMR
-		}
-		b := response.Result.Header
-		if response.Result.Status != "OK" || b.Hash != info.Tip || !xmrID(b.Parent) || b.Height != info.Height-1 || b.Orphan || b.Timestamp <= 0 || b.Weight == 0 || b.Count != len(response.Result.Hashes) {
-			return nil, badXMR
-		}
-		rows, err := n.rows(ctx, response.Result.Hashes, cache, b.Height)
+		block, err := n.readBlock(ctx, info.Height-1, info.Tip, info.Limit, cache)
 		if err != nil {
 			return nil, err
 		}
-		p.Block = xmrBlock{b.Hash, b.Parent, b.Height, b.Timestamp, info.Limit, b.Weight, rows}
+		p.Block = *block
 	}
 	if p.Block.Height != info.Height-1 {
 		return nil, badXMR
@@ -567,4 +546,38 @@ func (f *xmrFeed) observeArrivals(p *xmrPacket) {
 	p.Stats["New pending/s"] = float64(count) / secs
 	p.Stats["New pending bytes/s"] = float64(size) / secs
 	p.Stats["Observed window"] = fmt.Sprintf("%.0f s", secs)
+}
+
+func (n xmrNode) readBlock(ctx context.Context, height uint64, hash string, limit uint64, cache map[string]xmrRow) (*xmrBlock, error) {
+	params := map[string]any{"height": height}
+	if height == 0 {
+		params = map[string]any{"hash": hash}
+	}
+	var response struct {
+		Result struct {
+			Status string
+			Hashes []string `json:"tx_hashes"`
+			Header struct {
+				Hash      string
+				Parent    string `json:"prev_hash"`
+				Height    uint64
+				Weight    uint64 `json:"block_weight"`
+				Count     int    `json:"num_txes"`
+				Timestamp int64
+				Orphan    bool `json:"orphan_status"`
+			} `json:"block_header"`
+		}
+	}
+	if n.get(ctx, "json_rpc", map[string]any{"jsonrpc": "2.0", "id": "0", "method": "get_block", "params": params}, &response) != nil {
+		return nil, badXMR
+	}
+	b := response.Result.Header
+	if response.Result.Status != "OK" || !xmrID(b.Hash) || (hash != "" && b.Hash != hash) || !xmrID(b.Parent) || b.Height == 0 || (height != 0 && b.Height != height) || b.Orphan || b.Timestamp <= 0 || b.Weight == 0 || b.Count != len(response.Result.Hashes) {
+		return nil, badXMR
+	}
+	rows, err := n.rows(ctx, response.Result.Hashes, cache, b.Height)
+	if err != nil {
+		return nil, err
+	}
+	return &xmrBlock{b.Hash, b.Parent, b.Height, b.Timestamp, limit, b.Weight, rows}, nil
 }

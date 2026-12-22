@@ -55,3 +55,5 @@ five minutes and reserves the final 50 for non-batch requests. See the
 [provider limits](https://docs.flashbots.net/flashbots-protect/ratelimiting).
 This does not replace the pending streams or supply a txpool snapshot.
 If both paths fail, the normal head freshness checks still stop publication.
+
+Monero explorer records use `GET /street/xmr/tx/{hash}` and `GET /street/xmr/block/{hash}`. Both take lowercase 64-digit public hashes. A pending result includes the current pool for forecasting. A confirmed result contains the containing block, null pending and the observed tip height. The weight limit belongs to the current tip. Older blocks have no reported historical limit. When the record is outside the snapshot the relay queries configured mainnet nodes by public hash. Lookups require available block data and decodable RingCT fees. Miner transactions and pre-RingCT history are outside this view. Never supply wallet keys or addresses.

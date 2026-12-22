@@ -246,3 +246,61 @@ func TestMoneroBrowserRecovery(t *testing.T) {
 		t.Fatal("socket leaked")
 	}
 }
+
+func TestMoneroRecords(t *testing.T) {
+	tip, parent, tx, pending := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64)
+	var calls atomic.Int32
+	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		v := map[string]any{"status": "OK"}
+		switch r.URL.Path {
+		case "/get_info":
+			v["nettype"] = "mainnet"
+			v["height"] = 11
+			v["top_block_hash"] = tip
+			v["synchronized"] = true
+		case "/get_transactions":
+			v["txs"] = []map[string]any{{"tx_hash": tx, "block_height": 9, "as_hex": "aabb", "as_json": `{"rct_signatures":{"txnFee":40000}}`}}
+		case "/json_rpc":
+			v["result"] = map[string]any{"status": "OK", "tx_hashes": []string{tx}, "block_header": map[string]any{"hash": parent, "prev_hash": strings.Repeat("f", 64), "height": 9, "block_weight": 100, "num_txes": 1, "timestamp": 100000}}
+		default:
+			t.Error("unexpected path")
+		}
+		json.NewEncoder(w).Encode(v)
+	}))
+	defer node.Close()
+	f := &xmrFeed{nodes: []xmrNode{{base: node.URL}}, last: &xmrPacket{At: time.Now().UnixMilli(), Block: xmrBlock{ID: tip, Height: 10, Parent: parent, Limit: 600000}, Pending: []xmrRow{{ID: pending}}}, next: time.Now().Add(time.Minute)}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /street/xmr/{kind}/{id}", f.record)
+	query := func(path string, code int) xmrPacket {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/street/xmr/"+path, nil))
+		if w.Code != code {
+			t.Fatalf("got %d for %s", w.Code, path)
+		}
+		var p xmrPacket
+		if code == 200 && json.Unmarshal(w.Body.Bytes(), &p) != nil {
+			t.Fatal("invalid record")
+		}
+		return p
+	}
+	query("address/"+pending, 400)
+	query("tx/bad", 400)
+	query("block/"+tip, 200)
+	if len(query("tx/"+pending, 200).Pending) != 1 || calls.Load() != 0 {
+		t.Fatal("unnecessary lookup or missing pending row")
+	}
+	if p := query("tx/"+tx, 200); p.Block.ID != parent || p.Pending != nil || len(p.Block.Rows) != 1 {
+		t.Fatal("wrong confirmed transaction")
+	}
+	count := calls.Load()
+	query("block/"+parent, 200)
+	if calls.Load() != count {
+		t.Fatal("cache miss")
+	}
+	query("block/"+tx, 502)
+	query("tx/"+parent, 502)
+	f.last.Block.ID = strings.Repeat("e", 64)
+	query("block/"+parent, 502)
+}

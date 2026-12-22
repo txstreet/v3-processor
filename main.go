@@ -131,6 +131,7 @@ func main() {
 	}
 	xmr := newMonero()
 	http.Handle("GET /street/xmr", xmr)
+	http.HandleFunc("GET /street/xmr/{kind}/{id}", xmr.record)
 	http.HandleFunc("GET /stream/xmr", xmr.stream)
 	registerSearch(http.DefaultServeMux)
 	registerHistory(http.DefaultServeMux, os.Getenv("ETHERSCAN_API_KEY"))
