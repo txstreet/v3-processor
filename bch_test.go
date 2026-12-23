@@ -121,6 +121,14 @@ func TestCashGuanacoFeeTiers(t *testing.T) {
 		if got := cashProtocol(in); got != "guanaco" {
 			t.Errorf("Guanaco %s: got %q", tt.tier, got)
 		}
+		tx := cashTx{Inputs: []cashInput{in}, Outputs: []cashOutput{*in.Previous, {Script: keplerFee, Value: "5538"}}}
+		if cashActivity(tx) != "kepler" {
+			t.Errorf("missing Kepler priority for %s", tt.tier)
+		}
+		tx.Outputs = tx.Outputs[:1]
+		if cashActivity(tx) != "guanaco" {
+			t.Errorf("misattributed direct swap for %s", tt.tier)
+		}
 	}
 }
 

@@ -16,7 +16,7 @@ import (
 const bchReference = 32000000
 const bchMain = `accepted_by:{node:{name:{_eq:"graph-mainnet"}}}`
 const cashCore = `hash size_bytes fee_satoshis output_value_satoshis is_coinbase `
-const bchFields = cashCore + `outputs(order_by:{output_index:asc}){token_category locking_bytecode} inputs(order_by:{input_index:asc}){outpoint_transaction_hash unlocking_bytecode outpoint{locking_bytecode token_category}}`
+const bchFields = cashCore + `outputs(order_by:{output_index:asc}){token_category locking_bytecode value_satoshis} inputs(order_by:{input_index:asc}){outpoint_transaction_hash unlocking_bytecode outpoint{locking_bytecode token_category}}`
 const cashDetailOutput = `value_satoshis locking_bytecode token_category fungible_token_amount nonfungible_token_capability nonfungible_token_commitment`
 
 // Restrict output spends to this node's accepted chain or current pool.
@@ -270,10 +270,25 @@ func cashActivity(t cashTx) string {
 	if t.Coinbase {
 		return "coinbase"
 	}
+	// A Kepler order can also spend Guanaco pools. Preserve the first
+	// protocol as the fallback, regardless of where the game input sits.
+	first := ""
+	guanaco := false
 	for _, in := range t.Inputs {
-		if app := cashProtocol(in); app != "" {
+		app := cashProtocol(in)
+		if app == "kepler" {
 			return app
 		}
+		guanaco = guanaco || app == "guanaco"
+		if first == "" {
+			first = app
+		}
+	}
+	if keplerPayment(t, guanaco) {
+		return "kepler"
+	}
+	if first != "" {
+		return first
 	}
 	kind := "payments"
 	// Project assets outrank shared price oracles. Priority must not
