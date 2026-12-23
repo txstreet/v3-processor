@@ -74,6 +74,9 @@ func cashProtocol(in cashInput) string {
 	if len(lock) != 70 || !strings.HasPrefix(lock, "aa20") || !strings.HasSuffix(lock, "87") {
 		return ""
 	}
+	if keplerFund(lock) {
+		return "kepler"
+	}
 	b, e := hex.DecodeString(cashHash(in.Unlock))
 	if e != nil {
 		return ""
@@ -94,6 +97,9 @@ func cashProtocol(in cashInput) string {
 	hash = sha256.Sum256(hash[:])
 	if hex.EncodeToString(hash[:]) != lock[4:68] {
 		return ""
+	}
+	if keplerProgram(script) {
+		return "kepler"
 	}
 	if len(script) <= 128 && in.Previous.Category != "" {
 		program := hex.EncodeToString(script)
