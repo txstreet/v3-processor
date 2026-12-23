@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -94,6 +95,32 @@ func TestCashColdStart(t *testing.T) {
 	again, e := cashLatest(b)
 	if e != nil || again != b || calls.Load() != 2 {
 		t.Fatal("unchanged tip should reuse the map")
+	}
+}
+
+// Guanaco v1 contracts in fee level order, using the same owner for each tier.
+func TestCashGuanacoFeeTiers(t *testing.T) {
+	const prefix = "746376a9141bd2fcaceb16b99b4059527cdc8c39fa33547db088ac67c0d1c0ce88c25288c0cdc0c788c0c6c0cc9490"
+	const suffix = "96765a96c48cc09476cc5279a269cd1976a914748e3dffdc1ab726e8d7d8d381e56034871fe62388ac8894c0c6c0d095c0cc527994c0d395a17768"
+	for _, tt := range []struct {
+		tier, fee, lock string
+	}{
+		{"0.01%", "021027", "aa20ba1dc10343d57aed6a7e5da244c86310203860cf495bd9e14e1d03a52297175187"},
+		{"0.05%", "5595021027", "aa20166a7c73ca193ba407b2a79ffb5d2d27904eacd968f0d22f8b6e8c49adecc47e87"},
+		{"0.3%", "539502e803", "aa2073b032b12986a15902a2a58090bf44270a937a8321bdaaf4cb4881823d2f124087"},
+		{"1%", "0164", "aa2084ecc063204d930ba50cc372801d53c02d7dbddc7e25655ef82b3eecaf55a12487"},
+		{"0.1%", "02e803", "aa20eeb76f3f1739aac1b6cb772afee7d4c520a6e4aa6a8ff2b9dd4da66ff2b04d3f87"},
+		{"0.2%", "529502e803", "aa20709a0e956acc4fa48fccfa7103820449280ea78d86c8fe6ed0c4fcf5686f68a387"},
+		{"0.5%", "559502e803", "aa2047ad2a347c3a828fb968b66f64768309016d40c7870791f4d441cd52e47ea0bc87"},
+	} {
+		program := prefix + tt.fee + suffix
+		in := cashInput{
+			Unlock:   fmt.Sprintf("4c%02x%s", len(program)/2, program),
+			Previous: &cashOutput{Script: tt.lock, Category: "77aa5d9f19f2b60f"},
+		}
+		if got := cashProtocol(in); got != "guanaco" {
+			t.Errorf("Guanaco %s: got %q", tt.tier, got)
+		}
 	}
 }
 
