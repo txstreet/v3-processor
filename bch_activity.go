@@ -38,7 +38,7 @@ type cashInput struct {
 const poolStart = "^746376a914[0-9a-f]{40}88ac67c0d1c0ce88c25288c0cdc0c788c0c6"
 
 var cauldronPool = regexp.MustCompile(poolStart + "c0d095c0c6c0cc9490539502e80396c0cc7c94c0d3957ca268$")
-var guanacoPool = regexp.MustCompile(poolStart + "c0cc9490(021027|0164|02e803|539502e803|02c800|02f401|0132|02d007)96765a96c48cc09476cc5279a269cd1976a914[0-9a-f]{40}88ac8894c0c6c0d095c0cc527994c0d395a17768$")
+var guanacoPool = regexp.MustCompile(poolStart + "c0cc9490(021027|5595021027|0164|02e803|529502e803|539502e803|559502e803|02c800|02f401|0132|02d007)96765a96c48cc09476cc5279a269cd1976a914[0-9a-f]{40}88ac8894c0c6c0d095c0cc527994c0d395a17768$")
 
 // Consume a single script push, including the small integer opcodes.
 func cashPush(b []byte) (data, rest []byte, ok bool) {
